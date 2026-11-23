@@ -13,6 +13,11 @@
 build/
 /captures
 /app/release
+/app/release-1
+.gradle-home/
+.kotlin/
+firebase-debug.log
+tmp_replace_switches.py
 .externalNativeBuild
 .cxx
 hs_err_pid*.log
@@ -20,3 +25,11 @@ replay_pid*.log
 google-services.json
 *.md
 !CHANGELOG.md
+!README.md
+!PRIVACY_POLICY.md
+artifacts/
+tools/build-tools/
+tools/build-tools_*.zip
+tools/jre17/
+tools/jre17.zip
+tools/debug.keystore

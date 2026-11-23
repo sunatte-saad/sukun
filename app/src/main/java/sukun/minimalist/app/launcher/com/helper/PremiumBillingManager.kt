@@ -39,6 +39,14 @@ class PremiumBillingManager(
 
     var onPremiumStatusChanged: (() -> Unit)? = null
 
+    private inline fun runOnUiSafe(crossinline block: () -> Unit) {
+        activity.runOnUiThread {
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                block()
+            }
+        }
+    }
+
     fun start() {
         if (billingClient.isReady) {
             queryExistingPurchases()
@@ -55,12 +63,15 @@ class PremiumBillingManager(
                     queryPremiumProductDetails()
                     if (pendingPurchaseLaunch) {
                         pendingPurchaseLaunch = false
-                        launchPremiumPurchase()
+                        runOnUiSafe { launchPremiumPurchase() }
                     }
                 } else {
                     Log.w(TAG, "Billing setup failed: ${billingResult.debugMessage}")
+                    val shouldNotify = pendingPurchaseLaunch
                     pendingPurchaseLaunch = false
-                    showUnavailableMessage(productMissing = false)
+                    if (shouldNotify) {
+                        showUnavailableMessage(productMissing = false)
+                    }
                 }
             }
 
@@ -72,12 +83,12 @@ class PremiumBillingManager(
 
     fun launchPremiumPurchase() {
         if (prefs.isProUser) {
-            activity.showToast(R.string.premium_already_active)
+            runOnUiSafe { activity.showToast(R.string.premium_already_active) }
             return
         }
         if (!billingClient.isReady) {
             pendingPurchaseLaunch = true
-            activity.showToast(R.string.premium_purchase_connecting)
+            runOnUiSafe { activity.showToast(R.string.premium_purchase_connecting) }
             start()
             return
         }
@@ -94,16 +105,20 @@ class PremiumBillingManager(
     override fun onPurchasesUpdated(billingResult: BillingResult, purchases: List<Purchase>?) {
         when (billingResult.responseCode) {
             BillingClient.BillingResponseCode.OK -> {
-                purchases?.forEach(::handlePurchase)
+                purchases?.forEach { handlePurchase(it, showToast = true) }
             }
             BillingClient.BillingResponseCode.USER_CANCELED -> Unit
-            else -> activity.showToast(R.string.premium_purchase_failed)
+            else -> runOnUiSafe { activity.showToast(R.string.premium_purchase_failed) }
         }
     }
 
     fun endConnection() {
-        if (billingClient.isReady) {
+        onPremiumStatusChanged = null
+        isConnecting = false
+        pendingPurchaseLaunch = false
+        try {
             billingClient.endConnection()
+        } catch (_: Exception) {
         }
     }
 
@@ -116,9 +131,11 @@ class PremiumBillingManager(
             .setProductDetailsParamsList(listOf(productDetailsParams.build()))
             .build()
 
-        val result = billingClient.launchBillingFlow(activity, billingFlowParams)
-        if (result.responseCode != BillingClient.BillingResponseCode.OK) {
-            activity.showToast(R.string.premium_purchase_failed)
+        runOnUiSafe {
+            val result = billingClient.launchBillingFlow(activity, billingFlowParams)
+            if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+                activity.showToast(R.string.premium_purchase_failed)
+            }
         }
     }
 
@@ -179,15 +196,15 @@ class PremiumBillingManager(
             if (hasPremium) {
                 purchases
                     .filter { it.products.contains(Constants.PREMIUM_PRODUCT_ID) }
-                    .forEach(::handlePurchase)
+                    .forEach { handlePurchase(it, showToast = false) }
             } else {
                 prefs.revokePremium()
             }
-            onPremiumStatusChanged?.invoke()
+            runOnUiSafe { onPremiumStatusChanged?.invoke() }
         }
     }
 
-    private fun handlePurchase(purchase: Purchase) {
+    private fun handlePurchase(purchase: Purchase, showToast: Boolean) {
         if (!purchase.products.contains(Constants.PREMIUM_PRODUCT_ID)) return
 
         when (purchase.purchaseState) {
@@ -198,11 +215,11 @@ class PremiumBillingManager(
                         .build()
                     billingClient.acknowledgePurchase(params) { result ->
                         if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                            grantPremium(purchase.purchaseToken)
+                            grantPremium(purchase.purchaseToken, showToast)
                         }
                     }
                 } else {
-                    grantPremium(purchase.purchaseToken)
+                    grantPremium(purchase.purchaseToken, showToast)
                 }
             }
             Purchase.PurchaseState.PENDING -> Unit
@@ -210,27 +227,33 @@ class PremiumBillingManager(
         }
     }
 
-    private fun grantPremium(token: String) {
+    private fun grantPremium(token: String, showToast: Boolean) {
         prefs.unlockPremium(token)
-        activity.showToast(R.string.premium_enabled)
-        onPremiumStatusChanged?.invoke()
+        runOnUiSafe {
+            if (showToast) {
+                activity.showToast(R.string.premium_enabled)
+            }
+            onPremiumStatusChanged?.invoke()
+        }
     }
 
     private fun showUnavailableMessage(productMissing: Boolean) {
-        when {
-            BuildConfig.DEBUG && BuildConfig.APPLICATION_ID.endsWith(".debug") -> {
-                activity.showToast(R.string.premium_purchase_play_store_required, android.widget.Toast.LENGTH_LONG)
+        runOnUiSafe {
+            when {
+                BuildConfig.DEBUG && BuildConfig.APPLICATION_ID.endsWith(".debug") -> {
+                    activity.showToast(R.string.premium_purchase_play_store_required, android.widget.Toast.LENGTH_LONG)
+                }
+                productMissing -> {
+                    activity.showToast(
+                        activity.getString(
+                            R.string.premium_purchase_product_missing,
+                            Constants.PREMIUM_PRODUCT_ID,
+                        ),
+                        android.widget.Toast.LENGTH_LONG,
+                    )
+                }
+                else -> activity.showToast(R.string.premium_purchase_unavailable)
             }
-            productMissing -> {
-                activity.showToast(
-                    activity.getString(
-                        R.string.premium_purchase_product_missing,
-                        Constants.PREMIUM_PRODUCT_ID,
-                    ),
-                    android.widget.Toast.LENGTH_LONG,
-                )
-            }
-            else -> activity.showToast(R.string.premium_purchase_unavailable)
         }
     }
 

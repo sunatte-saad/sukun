@@ -85,6 +85,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext by lazy { application.applicationContext }
     private val prefs = Prefs(appContext)
     val cooldownManager by lazy { AppCooldownManager(prefs) }
+    val focusDriftDetector by lazy { sukun.minimalist.app.launcher.com.data.FocusDriftDetector(appContext) }
+    val focusDriftNudge = SingleLiveEvent<sukun.minimalist.app.launcher.com.data.FocusDriftDetector.DriftNudge?>()
     val mindfulMorningManager by lazy { MindfulMorningManager(appContext, prefs) }
 
     val firstOpen = MutableLiveData<Boolean>()
@@ -115,6 +117,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val checkForMessages = SingleLiveEvent<Unit?>()
     val resetLauncherLiveData = SingleLiveEvent<Unit?>()
     val showRecentApps = SingleLiveEvent<Unit?>()
+    val premiumStatusChanged = SingleLiveEvent<Unit?>()
 
     val onboardingActive = MutableLiveData(false)
     val onboardingStepIndex = MutableLiveData(0)
@@ -223,6 +226,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             in Constants.FLAG_SET_HOME_APP_1..Constants.FLAG_SET_HOME_APP_8 -> {
                 if (appModel !is AppModel.App && appModel !is AppModel.PinnedShortcut) return
+                val isDuplicate = (1..prefs.homeAppsNum).any { slot ->
+                    slot != flag &&
+                        prefs.getAppPackage(slot) == appModel.appPackage &&
+                        prefs.getAppPackage(slot).isNotBlank() &&
+                        when (appModel) {
+                            is AppModel.PinnedShortcut -> prefs.getIsShortcut(slot) && prefs.getShortcutId(slot) == appModel.shortcutId
+                            is AppModel.App -> !prefs.getIsShortcut(slot)
+                            else -> false
+                        }
+                }
+                if (isDuplicate) return
                 saveHomeApp(appModel, flag)
                 if (flag > prefs.homeAppsNum) prefs.homeAppsNum = flag
             }
@@ -514,6 +528,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             launcher.startMainActivity(component, userHandle, null, null)
             prefs.pushRecentApp(packageName)
             cooldownManager.recordLaunch(packageName)
+            focusDriftDetector.recordLaunch(packageName)
             prefs.cooldownLastLaunchedPkg = packageName
         } catch (e: SecurityException) {
             try {
@@ -533,6 +548,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val pkg = prefs.cooldownLastLaunchedPkg
         if (pkg.isNotBlank()) {
             cooldownManager.recordReturnToLauncher(pkg)
+            val nudge = focusDriftDetector.recordReturnAndEvaluate(pkg, prefs)
+            if (nudge != null) {
+                focusDriftNudge.postValue(nudge)
+            }
             prefs.cooldownLastLaunchedPkg = ""
         }
     }
@@ -582,11 +601,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setWallpaperWorker(runImmediately: Boolean = true, forceRefresh: Boolean = false) {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
         val requestBuilder = PeriodicWorkRequestBuilder<WallpaperWorker>(24, TimeUnit.HOURS)
+            .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.LINEAR, 1, TimeUnit.HOURS)
-        if (!runImmediately) {
-            requestBuilder.setInitialDelay(24, TimeUnit.HOURS)
-        }
+            // Always defer the periodic job so it never races with the immediate refresh
+            .setInitialDelay(24, TimeUnit.HOURS)
         WorkManager
             .getInstance(appContext)
             .enqueueUniquePeriodicWork(
@@ -600,6 +622,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         if (runImmediately) {
             enqueueWallpaperRefresh(force = forceRefresh)
+        } else if (prefs.dailyWallpaper && prefs.isDailyWallpaperStaleToday()) {
+            enqueueWallpaperRefresh(force = false)
         }
         if (prefs.wallpaperPendingSync) {
             WallpaperWorker.scheduleSyncWhenOnline(appContext)
@@ -607,20 +631,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun enqueueWallpaperRefresh(force: Boolean) {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
         val requestBuilder = OneTimeWorkRequestBuilder<WallpaperWorker>()
+            .setConstraints(constraints)
         if (force) {
             requestBuilder.setInputData(workDataOf(WallpaperWorker.KEY_FORCE_REFRESH to true))
         }
         WorkManager.getInstance(appContext).enqueueUniqueWork(
             Constants.WALLPAPER_REFRESH_NOW_WORKER_NAME,
-            ExistingWorkPolicy.REPLACE,
+            if (force) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
             requestBuilder.build()
         )
     }
 
     fun syncWallpaperIfPending() {
-        if (prefs.dailyWallpaper && prefs.wallpaperPendingSync && appContext.isNetworkAvailable()) {
+        if (!prefs.dailyWallpaper || !appContext.isNetworkAvailable()) return
+        if (prefs.wallpaperPendingSync) {
             WallpaperWorker.scheduleSyncWhenOnline(appContext)
+        } else if (prefs.isDailyWallpaperStaleToday()) {
+            enqueueWallpaperRefresh(force = false)
         }
     }
 
@@ -651,6 +682,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         WorkManager.getInstance(appContext).cancelUniqueWork(Constants.WALLPAPER_SYNC_WORKER_NAME)
         prefs.dailyWallpaperUrl = ""
         prefs.lastWallpaperUpdateTime = 0L
+        prefs.lastWallpaperUpdateDate = ""
         prefs.wallpaperPendingSync = false
         prefs.dailyWallpaper = false
     }
@@ -822,14 +854,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun getPrivateSpaceAppList() {
         viewModelScope.launch {
-            val handle = getPrivateSpaceUserHandle(appContext)
+            val (handle, locked) = withContext(Dispatchers.IO) {
+                val h = getPrivateSpaceUserHandle(appContext)
+                val l = if (h != null) isPrivateSpaceLocked(appContext, h) else true
+                h to l
+            }
             privateSpaceAvailable.value = handle != null
-            if (handle != null) {
-                privateSpaceLocked.value = isPrivateSpaceLocked(appContext, handle)
-                privateSpaceApps.value = getPrivateSpaceApps(appContext, prefs)
+            privateSpaceLocked.value = locked
+            privateSpaceApps.value = if (handle != null) {
+                getPrivateSpaceApps(appContext, prefs)
             } else {
-                privateSpaceLocked.value = true
-                privateSpaceApps.value = emptyList()
+                emptyList()
             }
         }
     }

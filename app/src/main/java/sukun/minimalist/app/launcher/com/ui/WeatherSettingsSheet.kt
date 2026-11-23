@@ -55,7 +55,7 @@ class WeatherSettingsSheet : DialogFragment() {
                 val prompted = requireContext().promptForManualCityIfNeeded(
                     prefs,
                     viewModel,
-                    viewLifecycleOwner.lifecycleScope,
+                    requireActivity().lifecycleScope,
                 ) {
                     if (!isAdded || _binding == null) return@promptForManualCityIfNeeded
                     applyWeatherSource(prefs.weatherSourceMode)

@@ -33,55 +33,65 @@ object GoogleDriveAuthHelper {
         val now = System.currentTimeMillis()
         cachedToken?.takeIf { it.isNotBlank() && now < tokenExpiryMs - 60_000L }?.let { return it }
         val host = activity ?: (context as? Activity)
-        if (host == null) {
-            Log.w(TAG, "getAccessToken: no Activity available for Drive authorization")
-            return null
-        }
-        return authorize(host)
+        return authorize(context.applicationContext, host)
     }
 
-    suspend fun authorize(activity: Activity): String? = suspendCancellableCoroutine { cont ->
-        val client = Identity.getAuthorizationClient(activity)
-        val request = AuthorizationRequest.Builder()
-            .setRequestedScopes(listOf(Scope(DRIVE_APPDATA_SCOPE)))
-            .requestOfflineAccess(activity.getString(R.string.default_web_client_id).takeIf {
-                it.endsWith(".apps.googleusercontent.com") && !it.startsWith("YOUR_WEB_CLIENT_ID")
-            } ?: Constants.GOOGLE_WEB_CLIENT_ID, false)
-            .build()
-        client.authorize(request)
-            .addOnSuccessListener { result ->
-                if (result.hasResolution()) {
-                    val pendingIntent = result.pendingIntent
-                    if (pendingIntent == null) {
-                        cont.resume(null)
-                        return@addOnSuccessListener
+    suspend fun authorize(activity: Activity): String? =
+        authorize(activity.applicationContext, activity)
+
+    private suspend fun authorize(context: Context, activity: Activity?): String? =
+        suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { pendingContinuation = null }
+            val client = if (activity != null) {
+                Identity.getAuthorizationClient(activity)
+            } else {
+                Identity.getAuthorizationClient(context.applicationContext)
+            }
+            val request = AuthorizationRequest.Builder()
+                .setRequestedScopes(listOf(Scope(DRIVE_APPDATA_SCOPE)))
+                .requestOfflineAccess(context.getString(R.string.default_web_client_id).takeIf {
+                    it.endsWith(".apps.googleusercontent.com") && !it.startsWith("YOUR_WEB_CLIENT_ID")
+                } ?: Constants.GOOGLE_WEB_CLIENT_ID, false)
+                .build()
+            client.authorize(request)
+                .addOnSuccessListener { result ->
+                    if (result.hasResolution()) {
+                        if (activity == null) {
+                            Log.w(TAG, "Drive authorization requires UI resolution; no Activity available")
+                            if (cont.isActive) cont.resume(null)
+                            return@addOnSuccessListener
+                        }
+                        val pendingIntent = result.pendingIntent
+                        if (pendingIntent == null) {
+                            if (cont.isActive) cont.resume(null)
+                            return@addOnSuccessListener
+                        }
+                        pendingContinuation = { token -> if (cont.isActive) cont.resume(token) }
+                        try {
+                            activity.startIntentSenderForResult(
+                                pendingIntent.intentSender,
+                                REQUEST_CODE_DRIVE_AUTH,
+                                null,
+                                0,
+                                0,
+                                0,
+                                null,
+                            )
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Drive authorization UI failed", e)
+                            pendingContinuation = null
+                            if (cont.isActive) cont.resume(null)
+                        }
+                    } else {
+                        cacheToken(result.accessToken)
+                        if (cont.isActive) cont.resume(result.accessToken)
                     }
-                    pendingContinuation = { token -> cont.resume(token) }
-                    try {
-                        activity.startIntentSenderForResult(
-                            pendingIntent.intentSender,
-                            REQUEST_CODE_DRIVE_AUTH,
-                            null,
-                            0,
-                            0,
-                            0,
-                            null,
-                        )
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Drive authorization UI failed", e)
-                        pendingContinuation = null
-                        cont.resume(null)
-                    }
-                } else {
-                    cacheToken(result.accessToken)
-                    cont.resume(result.accessToken)
                 }
-            }
-            .addOnFailureListener { e ->
-                Log.e(TAG, "Drive authorization failed", e)
-                cont.resume(null)
-            }
-    }
+                .addOnFailureListener { e ->
+                    Log.e(TAG, "Drive authorization failed", e)
+                    if (cont.isActive) cont.resume(null)
+                }
+        }
 
     fun handleActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != REQUEST_CODE_DRIVE_AUTH) return

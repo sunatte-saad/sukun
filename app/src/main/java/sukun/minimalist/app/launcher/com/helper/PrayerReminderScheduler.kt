@@ -17,21 +17,38 @@ object PrayerReminderScheduler {
             alarmManager.cancel(pendingIntent)
             return
         }
-        if (!canScheduleExactPrayerReminders(context)) {
-            alarmManager.cancel(pendingIntent)
-            return
-        }
         alarmManager.cancel(pendingIntent)
+        val triggerAt = prefs.prayerNextAt
+        if (canScheduleExactPrayerReminders(context)) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setExactAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        triggerAt,
+                        pendingIntent
+                    )
+                } else {
+                    alarmManager.setExact(
+                        AlarmManager.RTC_WAKEUP,
+                        triggerAt,
+                        pendingIntent
+                    )
+                }
+                return
+            } catch (_: SecurityException) {
+                // Fall back to inexact alarm below
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            alarmManager.setExactAndAllowWhileIdle(
+            alarmManager.setAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
-                prefs.prayerNextAt,
+                triggerAt,
                 pendingIntent
             )
         } else {
-            alarmManager.setExact(
+            alarmManager.set(
                 AlarmManager.RTC_WAKEUP,
-                prefs.prayerNextAt,
+                triggerAt,
                 pendingIntent
             )
         }

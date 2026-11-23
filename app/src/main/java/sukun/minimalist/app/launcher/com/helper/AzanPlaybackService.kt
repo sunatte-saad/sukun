@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -18,6 +19,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import sukun.minimalist.app.launcher.com.R
 import sukun.minimalist.app.launcher.com.data.Constants
 import sukun.minimalist.app.launcher.com.data.Prefs
@@ -44,7 +46,16 @@ class AzanPlaybackService : Service() {
             return START_NOT_STICKY
         }
         val prayerKey = intent?.getStringExtra(Constants.EXTRA_PRAYER_KEY).orEmpty()
-        startForeground(Constants.Prayer.NOTIFICATION_ID, buildNotification(prayerKey))
+        ServiceCompat.startForeground(
+            this,
+            Constants.Prayer.NOTIFICATION_ID,
+            buildNotification(prayerKey),
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            } else {
+                0
+            }
+        )
         registerScreenOffStopReceiver()
         val token = ++playbackToken
         playbackHandler.post { playAzan(token) }
@@ -185,7 +196,7 @@ class AzanPlaybackService : Service() {
     }
 
     private fun buildNotification(prayerKey: String): Notification {
-        createNotificationChannel()
+        ensurePrayerNotificationChannel(this)
         val prayerName = when {
             prayerKey.isBlank() -> getString(R.string.prayer_time_now)
             else -> getString(
@@ -205,30 +216,30 @@ class AzanPlaybackService : Service() {
     }
 
     private fun buildStopPendingIntent(): PendingIntent {
-        val intent = Intent(this, AzanPlaybackService::class.java).apply {
+        val intent = Intent(this, PrayerReminderReceiver::class.java).apply {
             action = Constants.PRAYER_STOP_ACTION
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        return PendingIntent.getService(this, Constants.Prayer.NOTIFICATION_ID, intent, flags)
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        val existingChannel = manager.getNotificationChannel(Constants.Prayer.NOTIFICATION_CHANNEL_ID)
-        if (existingChannel != null) return
-        val channel = NotificationChannel(
-            Constants.Prayer.NOTIFICATION_CHANNEL_ID,
-            getString(R.string.prayer_reminder_channel_name),
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = getString(R.string.prayer_reminder_channel_description)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
-        manager.createNotificationChannel(channel)
+        return PendingIntent.getBroadcast(this, Constants.Prayer.NOTIFICATION_ID, intent, flags)
     }
 
     companion object {
+        fun ensurePrayerNotificationChannel(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val existingChannel = manager.getNotificationChannel(Constants.Prayer.NOTIFICATION_CHANNEL_ID)
+            if (existingChannel != null) return
+            val channel = NotificationChannel(
+                Constants.Prayer.NOTIFICATION_CHANNEL_ID,
+                context.getString(R.string.prayer_reminder_channel_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = context.getString(R.string.prayer_reminder_channel_description)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(channel)
+        }
+
         fun start(context: Context, prayerKey: String) {
             val intent = Intent(context, AzanPlaybackService::class.java).apply {
                 putExtra(Constants.EXTRA_PRAYER_KEY, prayerKey)
@@ -238,6 +249,12 @@ class AzanPlaybackService : Service() {
             } else {
                 context.startService(intent)
             }
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, AzanPlaybackService::class.java))
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            manager?.cancel(Constants.Prayer.NOTIFICATION_ID)
         }
     }
 }

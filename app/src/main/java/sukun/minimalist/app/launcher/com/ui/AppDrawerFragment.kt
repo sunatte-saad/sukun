@@ -68,6 +68,8 @@ class AppDrawerFragment : Fragment() {
     private var searchExpanded = false
     private var openedSearchForTour = false
     private var hideSpotlightAttempts = 0
+    private val rootLocation = IntArray(2)
+    private val visibleDisplayRect = Rect()
     private val drawerLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
         updateKeyboardOverlapPadding()
         alignFastScrollerToAllApps()
@@ -140,7 +142,7 @@ class AppDrawerFragment : Fragment() {
                 )
                 searchTextView.setTextColor(requireContext().getColorFromAttr(R.attr.primaryColor))
                 searchTextView.setHintTextColor(requireContext().getColorFromAttr(R.attr.primaryColorTrans50))
-                searchTextView.setShadowLayer(4f, 0f, 2f, requireContext().getColorFromAttr(R.attr.primaryTextShadowColor))
+                searchTextView.setShadowLayer(0f, 0f, 0f, 0)
                 searchTextView.isCursorVisible = true
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     searchTextView.setTextCursorDrawable(R.drawable.search_cursor)
@@ -154,10 +156,12 @@ class AppDrawerFragment : Fragment() {
     private fun setupDrawerPositioning() {
         listBottomPadding = binding.recyclerView.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
-            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val sys = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
             systemBottomInset = sys.bottom
             imeBottomInset = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-            view.setPadding(view.paddingLeft, sys.top, view.paddingRight, view.paddingBottom)
+            view.setPadding(sys.left, sys.top, sys.right, view.paddingBottom)
             updateKeyboardOverlapPadding()
             insets
         }
@@ -203,18 +207,16 @@ class AppDrawerFragment : Fragment() {
         val screenHeight = root.rootView.height
         if (screenHeight <= 0) return 0
 
-        val location = IntArray(2)
-        root.getLocationOnScreen(location)
-        val rootBottom = location[1] + root.height
+        root.getLocationOnScreen(rootLocation)
+        val rootBottom = rootLocation[1] + root.height
 
         var keyboardTop = screenHeight
         if (imeBottomInset > 0) {
             keyboardTop = minOf(keyboardTop, screenHeight - imeBottomInset)
         }
-        val visible = Rect()
-        root.getWindowVisibleDisplayFrame(visible)
-        if (visible.bottom in 1 until screenHeight) {
-            keyboardTop = minOf(keyboardTop, visible.bottom)
+        root.getWindowVisibleDisplayFrame(visibleDisplayRect)
+        if (visibleDisplayRect.bottom in 1 until screenHeight) {
+            keyboardTop = minOf(keyboardTop, visibleDisplayRect.bottom)
         }
         return (rootBottom - keyboardTop).coerceAtLeast(0)
     }
@@ -271,6 +273,7 @@ class AppDrawerFragment : Fragment() {
     private fun expandSearch(showKeyboard: Boolean = true) {
         val drawer = _binding ?: return
         searchExpanded = true
+        drawer.searchHeaderRow?.isVisible = true
         drawer.searchIcon.isVisible = false
         drawer.drawerSettings.isVisible = true
         drawer.searchContainer.isVisible = true
@@ -284,6 +287,7 @@ class AppDrawerFragment : Fragment() {
             drawer.search.setQuery("", false)
         }
         drawer.search.hideKeyboard()
+        drawer.searchHeaderRow?.isVisible = true
         drawer.searchContainer.isVisible = false
         drawer.searchIcon.isVisible = true
         drawer.drawerSettings.isVisible = true
@@ -314,6 +318,18 @@ class AppDrawerFragment : Fragment() {
                             viewModel.selectedApp(appModel, flag)
                             findNavController().popBackStack(R.id.mainFragment, false)
                         }
+                        return@AppDrawerAdapter
+                    }
+                }
+                if (flag in Constants.FLAG_SET_HOME_APP_1..Constants.FLAG_SET_HOME_APP_8) {
+                    val alreadyPinned = (1..prefs.homeAppsNum).any { slot ->
+                        slot != flag &&
+                            prefs.getAppPackage(slot) == appModel.appPackage &&
+                            prefs.getAppPackage(slot).isNotBlank() &&
+                            (!prefs.getIsShortcut(slot) || (appModel is AppModel.PinnedShortcut && prefs.getShortcutId(slot) == appModel.shortcutId))
+                    }
+                    if (alreadyPinned) {
+                        requireContext().showToast("${appModel.appLabel} is already on Home")
                         return@AppDrawerAdapter
                     }
                 }
@@ -378,8 +394,12 @@ class AppDrawerFragment : Fragment() {
                     newSet.add(appModel.appPackage + "|" + appModel.user.toString())
 
                 prefs.hiddenApps = newSet
-                if (newSet.isEmpty())
+                if (newSet.isEmpty()) {
+                    viewModel.getAppList()
+                    viewModel.getHiddenApps()
                     findNavController().popBackStack()
+                    return@AppDrawerAdapter
+                }
                 if (prefs.firstHide) {
                     _binding?.search?.hideKeyboard()
                     prefs.firstHide = false
@@ -388,7 +408,10 @@ class AppDrawerFragment : Fragment() {
                     if (!hideTourShowing) {
                         viewModel.showDialog.postValue(Constants.Dialog.HIDDEN)
                     }
-                    findNavController().navigate(R.id.action_appListFragment_to_settingsFragment2)
+                    val navController = findNavController()
+                    if (navController.currentDestination?.id == R.id.appListFragment) {
+                        navController.navigate(R.id.action_appListFragment_to_settingsFragment2)
+                    }
                 }
                 viewModel.getAppList()
                 viewModel.getHiddenApps()
@@ -434,6 +457,7 @@ class AppDrawerFragment : Fragment() {
             }
         )
         adapter.premiumLocked = !PremiumAccess.hasPremiumAccess(prefs)
+        adapter.monochromeIcons = prefs.monochromeIcons
 
         linearLayoutManager = object : LinearLayoutManager(requireContext()) {
             override fun scrollVerticallyBy(
@@ -521,13 +545,36 @@ class AppDrawerFragment : Fragment() {
         val combined = mutableListOf<AppModel>()
         val query = _binding?.search?.query?.toString().orEmpty().trim()
 
-        val uniqueApps = apps.distinctBy {
-            when (it) {
-                is AppModel.App -> it.appPackage + "\u0000" + it.user.toString()
-                is AppModel.PinnedShortcut -> it.shortcutId + "\u0000" + it.user.toString()
-                else -> it.appLabel
-            }
+        val existingHomeKeys: Set<String> = if (flag in Constants.FLAG_SET_HOME_APP_1..Constants.FLAG_SET_HOME_APP_8) {
+            (1..prefs.homeAppsNum)
+                .filter { it != flag }
+                .mapNotNull { slot ->
+                    val pkg = prefs.getAppPackage(slot)
+                    if (pkg.isBlank()) null
+                    else if (prefs.getIsShortcut(slot)) "sc:$pkg:${prefs.getShortcutId(slot)}"
+                    else "app:$pkg"
+                }
+                .toSet()
+        } else {
+            emptySet()
         }
+
+        val uniqueApps = apps
+            .distinctBy {
+                when (it) {
+                    is AppModel.App -> it.appPackage + "\u0000" + it.user.toString()
+                    is AppModel.PinnedShortcut -> it.shortcutId + "\u0000" + it.user.toString()
+                    else -> it.appLabel
+                }
+            }
+            .filterNot { item ->
+                if (existingHomeKeys.isEmpty()) false
+                else when (item) {
+                    is AppModel.App -> "app:${item.appPackage}" in existingHomeKeys
+                    is AppModel.PinnedShortcut -> "sc:${item.appPackage}:${item.shortcutId}" in existingHomeKeys
+                    else -> false
+                }
+            }
         combined.addAll(withLetterHeaders(uniqueApps))
 
         if (flag == Constants.FLAG_LAUNCH_APP && currentPrivateSpaceAvailable) {
@@ -538,8 +585,23 @@ class AppDrawerFragment : Fragment() {
         }
 
         adapter.updateCooledOff(viewModel.cooldownManager.getCooledOffPackages())
+        adapter.updateLimitedBadges(buildAppLimitBadges())
         adapter.updateMasked(maskedPackagesFrom(combined))
         adapter.setAppList(combined, query)
+    }
+
+    private fun buildAppLimitBadges(): Map<String, String> {
+        val cm = viewModel.cooldownManager
+        return cm.getConfiguredPackages().mapNotNull { pkg ->
+            val cfg = cm.getConfig(pkg) ?: return@mapNotNull null
+            val text = when {
+                cfg.maxDurationMinutes > 0 && cfg.maxOpens > 0 -> "${cfg.maxDurationMinutes}m"
+                cfg.maxDurationMinutes > 0 -> "${cfg.maxDurationMinutes}m"
+                cfg.maxOpens > 0 -> "${cfg.maxOpens}×"
+                else -> return@mapNotNull null
+            }
+            pkg to text
+        }.toMap()
     }
 
     private fun withLetterHeaders(apps: List<AppModel>): List<AppModel> {
@@ -620,10 +682,12 @@ class AppDrawerFragment : Fragment() {
         val drawer = _binding ?: return
         if (!::adapter.isInitialized) return
         val scroller = drawer.fastScroller
+        val keyboardOpen = imeBottomInset > 0 || keyboardOverlapPx(drawer.root) > 0
         val shouldShow = flag == Constants.FLAG_LAUNCH_APP &&
                 prefs.appDrawerFastScroller &&
                 drawer.search.query.isNullOrBlank() &&
-                adapter.getSections().size > 1
+                adapter.sectionCount > 1 &&
+                !keyboardOpen
         if (!shouldShow) {
             scroller.isVisible = false
             scroller.translationY = 0f
@@ -747,54 +811,149 @@ class AppDrawerFragment : Fragment() {
     }
 
     private fun showCooldownConfigDialog(appModel: AppModel.App) {
+        val ctx = context ?: return
         val cm = viewModel.cooldownManager
         val existing = cm.getConfig(appModel.appPackage)
 
         val dialogView = layoutInflater.inflate(R.layout.dialog_cooldown_config, null)
-        val etOpens = dialogView.findViewById<EditText>(R.id.etCooldownOpens)
-        val etDuration = dialogView.findViewById<EditText>(R.id.etCooldownDuration)
-        val etCooloff = dialogView.findViewById<EditText>(R.id.etCooldownCooloff)
+        val opensSteps = listOf(0, 1, 2, 3, 5, 8, 10, 15, 20, 30)
+        val durationSteps = listOf(0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180)
+        val cooloffSteps = listOf(5, 10, 15, 30, 45, 60, 90, 120)
 
-        if (existing != null) {
-            if (existing.maxOpens > 0) etOpens.setText(existing.maxOpens.toString())
-            if (existing.maxDurationMinutes > 0) etDuration.setText(existing.maxDurationMinutes.toString())
-            etCooloff.setText(existing.cooloffMinutes.toString())
-        } else {
-            etCooloff.setText("30")
-        }
+        var maxOpens = existing?.maxOpens ?: 5
+        var maxDurationMins = existing?.maxDurationMinutes ?: 30
+        var cooloffMins = (existing?.cooloffMinutes ?: 30).coerceAtLeast(5)
 
         dialogView.findViewById<TextView>(R.id.cooldownConfigTitle).text =
             getString(R.string.cooldown_config_title, appModel.appLabel)
 
-        val dialog = AlertDialog.Builder(requireContext())
+        val statusPill = dialogView.findViewById<TextView>(R.id.cooldownStatusPill)
+        statusPill.text = if (existing != null) "Active" else "New"
+
+        val tvOpens = dialogView.findViewById<TextView>(R.id.tvOpensValue)
+        val tvDuration = dialogView.findViewById<TextView>(R.id.tvDurationValue)
+        val tvCooloff = dialogView.findViewById<TextView>(R.id.tvCooloffValue)
+        val tvSummary = dialogView.findViewById<TextView>(R.id.tvCooldownRuleSummary)
+        val removeBtn = dialogView.findViewById<TextView>(R.id.cooldownConfigRemove)
+        removeBtn.visibility = if (existing != null) View.VISIBLE else View.GONE
+
+        val presets = listOf(
+            Triple(Triple(10, 45, 15), dialogView.findViewById<TextView>(R.id.presetLimitLight), "Light"),
+            Triple(Triple(5, 30, 30), dialogView.findViewById<TextView>(R.id.presetLimitBalanced), "Balanced"),
+            Triple(Triple(3, 15, 60), dialogView.findViewById<TextView>(R.id.presetLimitStrict), "Strict"),
+        )
+        val primaryColor = ctx.getColorFromAttr(R.attr.primaryColor)
+        val inverseColor = ctx.getColorFromAttr(R.attr.primaryInverseColor)
+
+        fun formatMins(mins: Int): String = when {
+            mins <= 0 -> "Off"
+            mins >= 60 && mins % 60 == 0 -> "${mins / 60}h"
+            mins > 60 -> "${mins / 60}h ${mins % 60}m"
+            else -> "${mins}m"
+        }
+
+        fun stepValue(current: Int, steps: List<Int>, delta: Int): Int {
+            return if (delta > 0) {
+                steps.firstOrNull { it > current } ?: steps.last()
+            } else {
+                steps.lastOrNull { it < current } ?: steps.first()
+            }
+        }
+
+        fun render() {
+            tvOpens.text = if (maxOpens <= 0) "Off" else "$maxOpens"
+            tvDuration.text = formatMins(maxDurationMins)
+            tvCooloff.text = formatMins(cooloffMins)
+
+            val parts = mutableListOf<String>()
+            if (maxOpens > 0) parts.add("$maxOpens ${if (maxOpens == 1) "open" else "opens"}")
+            if (maxDurationMins > 0) parts.add(formatMins(maxDurationMins))
+            tvSummary.text = if (parts.isEmpty()) {
+                getString(R.string.cooldown_no_limits_set)
+            } else {
+                "After ${parts.joinToString(" or ")} today → ${formatMins(cooloffMins)} cool-off"
+            }
+
+            presets.forEach { (vals, chip, _) ->
+                val active = maxOpens == vals.first && maxDurationMins == vals.second && cooloffMins == vals.third
+                chip.setBackgroundResource(if (active) R.drawable.bg_chip_selected else R.drawable.bg_chip_unselected)
+                chip.setTextColor(if (active) inverseColor else primaryColor)
+            }
+        }
+
+        render()
+
+        dialogView.findViewById<View>(R.id.btnOpensMinus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            maxOpens = stepValue(maxOpens, opensSteps, -1)
+            render()
+        }
+        dialogView.findViewById<View>(R.id.btnOpensPlus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            maxOpens = stepValue(maxOpens, opensSteps, +1)
+            render()
+        }
+        dialogView.findViewById<View>(R.id.btnDurationMinus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            maxDurationMins = stepValue(maxDurationMins, durationSteps, -1)
+            render()
+        }
+        dialogView.findViewById<View>(R.id.btnDurationPlus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            maxDurationMins = stepValue(maxDurationMins, durationSteps, +1)
+            render()
+        }
+        dialogView.findViewById<View>(R.id.btnCooloffMinus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            cooloffMins = stepValue(cooloffMins, cooloffSteps, -1)
+            render()
+        }
+        dialogView.findViewById<View>(R.id.btnCooloffPlus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            cooloffMins = stepValue(cooloffMins, cooloffSteps, +1)
+            render()
+        }
+
+        presets.forEach { (vals, chip, _) ->
+            chip.setOnClickListener { v ->
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                maxOpens = vals.first
+                maxDurationMins = vals.second
+                cooloffMins = vals.third
+                render()
+            }
+        }
+
+        val dialog = AlertDialog.Builder(ctx)
             .setView(dialogView)
             .create()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
 
-        dialogView.findViewById<TextView>(R.id.cooldownConfigSave).setOnClickListener {
-            val maxOpens = etOpens.text?.toString()?.trim()?.toIntOrNull() ?: 0
-            val maxDurationMins = etDuration.text?.toString()?.trim()?.toIntOrNull() ?: 0
-            val cooloffMins = etCooloff.text?.toString()?.trim()?.toIntOrNull() ?: 30
-
+        dialogView.findViewById<TextView>(R.id.cooldownConfigSave).setOnClickListener { v ->
             if (maxOpens == 0 && maxDurationMins == 0) {
-                requireContext().showToast(getString(R.string.cooldown_no_limits_set))
+                ctx.showToast(getString(R.string.cooldown_no_limits_set))
                 return@setOnClickListener
             }
-
-            cm.setConfig(AppCooldownConfig(
-                packageName = appModel.appPackage,
-                maxOpens = maxOpens,
-                maxDurationMinutes = maxDurationMins,
-                cooloffMinutes = cooloffMins.coerceAtLeast(1)
-            ))
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            cm.setConfig(
+                AppCooldownConfig(
+                    packageName = appModel.appPackage,
+                    maxOpens = maxOpens,
+                    maxDurationMinutes = maxDurationMins,
+                    cooloffMinutes = cooloffMins.coerceAtLeast(1),
+                )
+            )
             adapter.updateCooledOff(cm.getCooledOffPackages())
+            adapter.updateLimitedBadges(buildAppLimitBadges())
             adapter.updateMasked(maskedPackagesFrom(adapter.appsList))
             dialog.dismiss()
         }
 
-        dialogView.findViewById<TextView>(R.id.cooldownConfigRemove).setOnClickListener {
+        removeBtn.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
             cm.removeConfig(appModel.appPackage)
             adapter.updateCooledOff(cm.getCooledOffPackages())
+            adapter.updateLimitedBadges(buildAppLimitBadges())
             adapter.updateMasked(maskedPackagesFrom(adapter.appsList))
             dialog.dismiss()
         }
@@ -834,6 +993,7 @@ class AppDrawerFragment : Fragment() {
         if (_binding == null || !::prefs.isInitialized) return
         if (::adapter.isInitialized) {
             adapter.premiumLocked = !PremiumAccess.hasPremiumAccess(prefs)
+            adapter.monochromeIcons = prefs.monochromeIcons
         }
         if (flag == Constants.FLAG_HIDDEN_APPS) {
             viewModel.getHiddenApps()

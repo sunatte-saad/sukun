@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:padding="20dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/rounded_rect_dialog"
+        android:elevation="12dp"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            style="@style/TextLarge"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/text_size"
+            android:textColor="?attr/primaryColor"
+            android:textSize="20sp" />
+
+        <!-- Live Preview Box -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="96dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_dialog_input"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:id="@+id/tvTextSizePreviewTitle"
+                style="@style/TextLarge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="6:45 · Calm home"
+                android:textColor="?attr/primaryColor" />
+
+            <TextView
+                android:id="@+id/tvTextSizePreviewSub"
+                style="@style/TextSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Messages · Maps · Notes"
+                android:textColor="?attr/primaryColorTrans80" />
+        </LinearLayout>
+
+        <!-- 4-stop pill selector -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/pillTextSmall"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip_unselected"
+                android:gravity="center"
+                android:minHeight="42dp"
+                android:paddingVertical="10dp"
+                android:text="@string/small"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/pillTextMedium"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="3dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip_unselected"
+                android:gravity="center"
+                android:minHeight="42dp"
+                android:paddingVertical="10dp"
+                android:text="@string/medium"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/pillTextLarge"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="3dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip_unselected"
+                android:gravity="center"
+                android:minHeight="42dp"
+                android:paddingVertical="10dp"
+                android:text="@string/large"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/pillTextXLarge"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip_unselected"
+                android:gravity="center"
+                android:minHeight="42dp"
+                android:paddingVertical="10dp"
+                android:text="@string/xlarge"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnTextSizeCancel"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_dialog_secondary_button"
+                android:gravity="center"
+                android:minHeight="48dp"
+                android:paddingVertical="13dp"
+                android:text="@string/cancel"
+                android:textColor="?attr/primaryColorTrans80" />
+
+            <TextView
+                android:id="@+id/btnTextSizeApply"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_dialog_primary_button"
+                android:gravity="center"
+                android:minHeight="48dp"
+                android:paddingVertical="13dp"
+                android:text="@string/save"
+                android:textColor="?attr/primaryInverseColor" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+</FrameLayout>

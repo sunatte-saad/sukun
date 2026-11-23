@@ -1,5 +1,16 @@
 apply plugin: 'com.android.application'
-apply plugin: 'com.google.gms.google-services'
+if (file('google-services.json').exists()) {
+    apply plugin: 'com.google.gms.google-services'
+}
+
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file('local.properties')
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withInputStream { localProperties.load(it) }
+}
+def releaseProp = { String key, String defaultVal = '' ->
+    localProperties.getProperty(key) ?: System.getenv(key) ?: defaultVal
+}
 
 android {
     compileSdk 36
@@ -21,10 +32,10 @@ android {
 
     signingConfigs {
         release {
-            storeFile file('release-1')
-            storePassword 'SaadRehman@123'
-            keyAlias 'key0'
-            keyPassword 'SaadRehman@123'
+            storeFile file(releaseProp('RELEASE_STORE_FILE', 'release-1'))
+            storePassword releaseProp('RELEASE_STORE_PASSWORD')
+            keyAlias releaseProp('RELEASE_KEY_ALIAS')
+            keyPassword releaseProp('RELEASE_KEY_PASSWORD')
             enableV1Signing true
             enableV2Signing true
             enableV3Signing true

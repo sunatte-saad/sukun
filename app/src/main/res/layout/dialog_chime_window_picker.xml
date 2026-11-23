@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:padding="20dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/rounded_rect_dialog"
+        android:elevation="12dp"
+        android:orientation="vertical"
+        android:padding="22dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/TextLarge"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:includeFontPadding="false"
+                android:text="Chime hours"
+                android:textColor="?attr/primaryColor"
+                android:textSize="19sp" />
+
+            <TextView
+                android:id="@+id/tvChimeWindowSummary"
+                style="@style/TextSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="?attr/primaryColorTrans50"
+                android:textSize="12sp"
+                tools:text="14 hrs" />
+        </LinearLayout>
+
+        <!-- Minimal 24-hour visual bar -->
+        <FrameLayout
+            android:id="@+id/chimeTimelineTrack"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_dialog_input">
+
+            <View
+                android:id="@+id/chimeTimelineFill"
+                android:layout_width="120dp"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_onboarding_dot_selected" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/TextSmall"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:alpha="0.45"
+                android:text="12a"
+                android:textSize="10sp" />
+
+            <TextView
+                style="@style/TextSmall"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:alpha="0.45"
+                android:gravity="center"
+                android:text="12p"
+                android:textSize="10sp" />
+
+            <TextView
+                style="@style/TextSmall"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:alpha="0.45"
+                android:gravity="end"
+                android:text="11p"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <!-- Clean inline From row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="16dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/TextMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/hourly_chime_from"
+                android:textColor="?attr/primaryColorTrans80"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/btnChimeStartMinus"
+                style="@style/TextLarge"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="‹"
+                android:textColor="?attr/primaryColor"
+                android:textSize="22sp" />
+
+            <TextView
+                android:id="@+id/tvChimeStartDisplay"
+                style="@style/TextSmallBold"
+                android:layout_width="82dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textColor="?attr/primaryColor"
+                android:textSize="15sp"
+                tools:text="8:00 AM" />
+
+            <TextView
+                android:id="@+id/btnChimeStartPlus"
+                style="@style/TextLarge"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="›"
+                android:textColor="?attr/primaryColor"
+                android:textSize="22sp" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:alpha="0.2"
+            android:background="?attr/primaryColorTrans50" />
+
+        <!-- Clean inline To row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/TextMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/hourly_chime_to"
+                android:textColor="?attr/primaryColorTrans80"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/btnChimeEndMinus"
+                style="@style/TextLarge"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="‹"
+                android:textColor="?attr/primaryColor"
+                android:textSize="22sp" />
+
+            <TextView
+                android:id="@+id/tvChimeEndDisplay"
+                style="@style/TextSmallBold"
+                android:layout_width="82dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textColor="?attr/primaryColor"
+                android:textSize="15sp"
+                tools:text="10:00 PM" />
+
+            <TextView
+                android:id="@+id/btnChimeEndPlus"
+                style="@style/TextLarge"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="›"
+                android:textColor="?attr/primaryColor"
+                android:textSize="22sp" />
+        </LinearLayout>
+
+        <!-- Minimal 3-chip presets -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/presetChimeDaytime"
+                style="@style/TextSmall"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip_unselected"
+                android:gravity="center"
+                android:text="Daytime"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/presetChimeWork"
+                style="@style/TextSmall"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_marginHorizontal="3dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip_unselected"
+                android:gravity="center"
+                android:text="Work"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/presetChimeAllDay"
+                style="@style/TextSmall"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip_unselected"
+                android:gravity="center"
+                android:text="All day"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Footer -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnChimeWindowCancel"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_dialog_secondary_button"
+                android:gravity="center"
+                android:text="@string/cancel"
+                android:textColor="?attr/primaryColorTrans80" />
+
+            <TextView
+                android:id="@+id/btnChimeWindowSave"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1.2"
+                android:background="@drawable/bg_dialog_primary_button"
+                android:gravity="center"
+                android:text="@string/okay"
+                android:textColor="?attr/primaryInverseColor" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+</FrameLayout>

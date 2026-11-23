@@ -1,12 +1,10 @@
 package sukun.minimalist.app.launcher.com.helper
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import sukun.minimalist.app.launcher.com.R
 import sukun.minimalist.app.launcher.com.data.Constants
@@ -20,41 +18,37 @@ import kotlin.math.abs
 class PrayerReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        val appContext = context.applicationContext
+        if (intent.action == Constants.PRAYER_STOP_ACTION) {
+            AzanPlaybackService.stop(appContext)
+            return
+        }
+
+        val prefs = Prefs(appContext)
+        val prayerKey = intent.getStringExtra(Constants.EXTRA_PRAYER_KEY).orEmpty()
+        val prayerTimeMillis = intent.getLongExtra(Constants.EXTRA_PRAYER_TIME_MILLIS, 0L)
+        val withinWindow = prayerKey.isNotBlank() &&
+            prayerTimeMillis > 0L &&
+            abs(System.currentTimeMillis() - prayerTimeMillis) <= Constants.Prayer.REMINDER_WINDOW_MILLIS
+
+        if (prefs.showPrayerOnHome && withinWindow) {
+            if (prefs.azanEnabled) {
+                try {
+                    AzanPlaybackService.start(appContext, prayerKey)
+                } catch (_: Exception) {
+                    // Fallback to high-priority prayer notification below if FGS start is blocked
+                }
+            }
+            try {
+                showPrayerMarkNotification(appContext, prayerKey)
+            } catch (_: Exception) {
+            }
+        }
+
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val appContext = context.applicationContext
-                val prefs = Prefs(appContext)
-                val prayerKey = intent.getStringExtra(Constants.EXTRA_PRAYER_KEY).orEmpty()
-                val prayerTimeMillis = intent.getLongExtra(Constants.EXTRA_PRAYER_TIME_MILLIS, 0L)
-                val withinWindow = prayerKey.isNotBlank() &&
-                        prayerTimeMillis > 0L &&
-                        abs(System.currentTimeMillis() - prayerTimeMillis) <= Constants.Prayer.REMINDER_WINDOW_MILLIS
-
-                if (prefs.showPrayerOnHome && withinWindow) {
-                    if (prefs.azanEnabled) {
-                        try {
-                            AzanPlaybackService.start(appContext, prayerKey)
-                        } catch (e: Exception) {
-                            if (e is CancellationException) throw e
-                        }
-                    }
-                    try {
-                        showPrayerMarkNotification(appContext, prayerKey)
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                    }
-                }
-
-                try {
-                    refreshPrayerState(
-                        appContext,
-                        prefs,
-                        forceLocationRefresh = prefs.prayerSourceMode == Constants.PrayerSource.DEVICE,
-                    )
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                }
+                refreshPrayerStateFromCache(prefs)
                 if (prefs.showPrayerOnHome) {
                     PrayerReminderScheduler.scheduleNextReminder(appContext, prefs)
                 } else {
@@ -69,15 +63,8 @@ class PrayerReminderReceiver : BroadcastReceiver() {
     }
 
     private fun showPrayerMarkNotification(context: Context, prayerKey: String) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                Constants.Prayer.NOTIFICATION_CHANNEL_ID,
-                context.getString(R.string.prayer_reminder),
-                NotificationManager.IMPORTANCE_HIGH
-            )
-            nm.createNotificationChannel(channel)
-        }
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        AzanPlaybackService.ensurePrayerNotificationChannel(context)
 
         val markIntent = Intent(context, PrayerMarkReceiver::class.java).apply {
             action = Constants.PRAYER_MARK_ACTION

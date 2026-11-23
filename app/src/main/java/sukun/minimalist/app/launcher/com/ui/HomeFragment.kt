@@ -13,6 +13,7 @@ import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.ColorDrawable
 import android.os.BatteryManager
+import android.util.TypedValue
 import android.os.Build
 import android.os.SystemClock
 import android.os.Bundle
@@ -20,6 +21,7 @@ import android.provider.Settings
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -118,6 +120,11 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
     private var topCornerStackRunnable: Runnable? = null
     private var overlayLayoutRunnable: Runnable? = null
     private var pendingFocusModeDuration: Long? = null
+    private var lastAppliedStatusBarVisible: Boolean? = null
+    private var cachedDateLocale: Locale? = null
+    private var cachedDefaultDateFormat: SimpleDateFormat? = null
+    private var cachedRingDateFormat: SimpleDateFormat? = null
+    private val reusableDate = Date()
 
     private var _binding: FragmentHomeBinding? = null
     private val binding get() = _binding!!
@@ -154,6 +161,7 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
     override fun onResume() {
         super.onResume()
         applyReadableHomeTextColors()
+        lastAppliedStatusBarVisible = null
         syncFocusModeState()
         completePendingFocusModeIfReady()
         updateRemindersBellCount()
@@ -250,14 +258,14 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             return true
         }
         when (view.id) {
-            R.id.homeApp1 -> showAppList(Constants.FLAG_SET_HOME_APP_1, prefs.appName1.isNotEmpty(), true)
-            R.id.homeApp2 -> showAppList(Constants.FLAG_SET_HOME_APP_2, prefs.appName2.isNotEmpty(), true)
-            R.id.homeApp3 -> showAppList(Constants.FLAG_SET_HOME_APP_3, prefs.appName3.isNotEmpty(), true)
-            R.id.homeApp4 -> showAppList(Constants.FLAG_SET_HOME_APP_4, prefs.appName4.isNotEmpty(), true)
-            R.id.homeApp5 -> showAppList(Constants.FLAG_SET_HOME_APP_5, prefs.appName5.isNotEmpty(), true)
-            R.id.homeApp6 -> showAppList(Constants.FLAG_SET_HOME_APP_6, prefs.appName6.isNotEmpty(), true)
-            R.id.homeApp7 -> showAppList(Constants.FLAG_SET_HOME_APP_7, prefs.appName7.isNotEmpty(), true)
-            R.id.homeApp8 -> showAppList(Constants.FLAG_SET_HOME_APP_8, prefs.appName8.isNotEmpty(), true)
+            R.id.homeApp1 -> onHomeAppLongPressed(view, 1)
+            R.id.homeApp2 -> onHomeAppLongPressed(view, 2)
+            R.id.homeApp3 -> onHomeAppLongPressed(view, 3)
+            R.id.homeApp4 -> onHomeAppLongPressed(view, 4)
+            R.id.homeApp5 -> onHomeAppLongPressed(view, 5)
+            R.id.homeApp6 -> onHomeAppLongPressed(view, 6)
+            R.id.homeApp7 -> onHomeAppLongPressed(view, 7)
+            R.id.homeApp8 -> onHomeAppLongPressed(view, 8)
             R.id.clock -> {
                 showAppList(Constants.FLAG_SET_CLOCK_APP)
                 prefs.clockAppPackage = ""
@@ -298,6 +306,31 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
         return true
     }
 
+    private fun onHomeAppLongPressed(view: View, location: Int) {
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        val appName = prefs.getAppName(location)
+        val flag = Constants.FLAG_SET_HOME_APP_1 + location - 1
+        if (appName.isBlank()) {
+            showAppList(flag, rename = false, includeHiddenApps = true)
+            return
+        }
+        val options = arrayOf("Change app", "Remove from Home")
+        AlertDialog.Builder(requireContext())
+            .setTitle(appName)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showAppList(flag, rename = true, includeHiddenApps = true)
+                    1 -> {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        prefs.removeHomeApp(location)
+                        populateHomeScreen(false)
+                        requireContext().showToast("Removed $appName from Home")
+                    }
+                }
+            }
+            .show()
+    }
+
     private fun initObservers() {
         if (prefs.firstSettingsOpen && !prefs.onboardingComplete && !viewModel.isOnboardingActive()) {
             binding.firstRunTips.visibility = View.VISIBLE
@@ -306,6 +339,22 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
 
         viewModel.refreshHome.observe(viewLifecycleOwner) {
             populateHomeScreen(it)
+        }
+        viewModel.focusDriftNudge.observe(viewLifecycleOwner) { nudge ->
+            if (nudge == null || !isAdded || prefs.isFocusModeActive()) return@observe
+            view?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            SettingsDialogsHelper.showFocusDriftNudgeDialog(
+                context = requireContext(),
+                nudge = nudge,
+                cooldownManager = viewModel.cooldownManager,
+                onStartFocus = { durationMs ->
+                    if (!PremiumAccess.hasPremiumAccess(prefs)) {
+                        (requireActivity() as? MainActivity)?.showUpgradeDialog()
+                    } else {
+                        activateFocusMode(durationMs)
+                    }
+                },
+            )
         }
         viewModel.isSukunDefault.observe(viewLifecycleOwner, Observer {
             if (it == true) {
@@ -384,18 +433,14 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
     }
 
     private fun initClickListeners() {
-        binding.homeAppAdd.setOnClickListener {
+        binding.homeAppAdd.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             val nextSlot = firstEmptyHomeSlot() ?: return@setOnClickListener
-            AlertDialog.Builder(requireContext())
-                .setMessage(R.string.home_app_add_message)
-                .setPositiveButton(R.string.home_app_add_action) { _, _ ->
-                    showAppList(
-                        Constants.FLAG_SET_HOME_APP_1 + nextSlot - 1,
-                        rename = false,
-                        includeHiddenApps = true,
-                    )
-                }
-                .show()
+            showAppList(
+                Constants.FLAG_SET_HOME_APP_1 + nextSlot - 1,
+                rename = false,
+                includeHiddenApps = true,
+            )
         }
         binding.lock.setOnClickListener(this)
         binding.recents.setOnClickListener(this)
@@ -403,6 +448,15 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
         binding.date.setOnClickListener(this)
         binding.ringClock.setOnClickListener(this)
         binding.ringDate.setOnClickListener(this)
+        binding.stackedClockNumerals?.setOnClickListener { openClockApp() }
+        binding.stackedClockDateGroup?.setOnClickListener { openCalendarApp() }
+        binding.analogClockView?.setOnClickListener { openClockApp() }
+        binding.analogClockDateGroup?.setOnClickListener { openCalendarApp() }
+        binding.dailyInspirationContainer?.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            showDailyInspirationDialog()
+        }
+        initPrayerCheckerListeners()
         binding.clock.setOnLongClickListener(this)
         binding.date.setOnLongClickListener(this)
         binding.ringClock.setOnLongClickListener(this)
@@ -419,6 +473,11 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
         binding.todoIconContainer.setOnClickListener(this)
         binding.focusModeIconRingContainer.setOnClickListener(this)
         binding.focusModeIconStandardContainer.setOnClickListener(this)
+        binding.focusModeStatus.fontFeatureSettings = "tnum"
+        binding.focusModeStatus.setOnClickListener { v ->
+            if (!prefs.isFocusModeActive()) return@setOnClickListener
+            promptEndFocusModeEarly(v)
+        }
         binding.tvScreenTime?.setOnClickListener(this)
         binding.tvScreenTime?.setOnLongClickListener(this)
     }
@@ -489,27 +548,53 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
     }
 
     private fun applyDateTimeLayoutAlignment(horizontalGravity: Int) {
-        binding.dateTimeLayout.gravity = frameHorizontalGravity(horizontalGravity)
+        val frameGravity = frameHorizontalGravity(horizontalGravity)
+        binding.dateTimeLayout.gravity = frameGravity
         val params = binding.dateTimeLayout.layoutParams as? FrameLayout.LayoutParams ?: return
-        params.gravity = Gravity.TOP or frameHorizontalGravity(horizontalGravity)
-        params.topMargin = dateTimeLayoutTopMargin()
-        binding.dateTimeLayout.layoutParams = params
+        val targetGravity = Gravity.TOP or frameGravity
+        val targetTopMargin = dateTimeLayoutTopMargin()
+        if (params.gravity != targetGravity || params.topMargin != targetTopMargin) {
+            params.gravity = targetGravity
+            params.topMargin = targetTopMargin
+            binding.dateTimeLayout.layoutParams = params
+        }
     }
 
     private fun dateTimeLayoutTopMargin(): Int = 56.dpToPx()
 
     private fun populateDateTime() {
         binding.dateTimeLayout.isVisible = prefs.dateTimeVisibility != Constants.DateTime.OFF
+        val effectiveStyle = PremiumAccess.effectiveClockStyle(prefs)
         val showRingClock = prefs.dateTimeVisibility == Constants.DateTime.ON
-                && PremiumAccess.effectiveClockStyle(prefs) == Constants.ClockStyle.DAY_RING
-        binding.dateTimeStandardLayout.isVisible = binding.dateTimeLayout.isVisible && !showRingClock
+                && effectiveStyle == Constants.ClockStyle.DAY_RING
+        val showStackedClock = prefs.dateTimeVisibility == Constants.DateTime.ON
+                && effectiveStyle == Constants.ClockStyle.STACKED
+        val showAnalogClock = prefs.dateTimeVisibility == Constants.DateTime.ON
+                && effectiveStyle == Constants.ClockStyle.ANALOG
+        val showStandardClock = !showRingClock && !showStackedClock && !showAnalogClock
+
+        binding.dateTimeStandardLayout.isVisible = binding.dateTimeLayout.isVisible && showStandardClock
         binding.ringClockLayout.isVisible = binding.dateTimeLayout.isVisible && showRingClock
-        binding.clock.isVisible = Constants.DateTime.isTimeVisible(prefs.dateTimeVisibility) && !showRingClock
-        binding.date?.isVisible = Constants.DateTime.isDateVisible(prefs.dateTimeVisibility) && !showRingClock
+        binding.stackedClockLayout?.isVisible = binding.dateTimeLayout.isVisible && showStackedClock
+        binding.analogClockLayout?.isVisible = binding.dateTimeLayout.isVisible && showAnalogClock
+        binding.clock.isVisible = Constants.DateTime.isTimeVisible(prefs.dateTimeVisibility) && showStandardClock
+        binding.date?.isVisible = Constants.DateTime.isDateVisible(prefs.dateTimeVisibility) && showStandardClock
         binding.ringClock.isVisible = showRingClock
         binding.ringDate.isVisible = showRingClock
         if (binding.clock.isVisible) applyClockTimeFormat(binding.clock)
         if (binding.ringClock.isVisible) applyClockTimeFormat(binding.ringClock)
+        if (showAnalogClock) {
+            binding.analogClockDigital?.let { applyClockTimeFormat(it) }
+            binding.analogClockView?.updateNow()
+        }
+        if (showStackedClock) {
+            binding.stackedClockHour?.let { hourClock ->
+                hourClock.timeZone = java.util.TimeZone.getDefault().id
+                val pattern = if (prefs.timeFormat24h) "HH" else "h"
+                hourClock.format12Hour = pattern
+                hourClock.format24Hour = pattern
+            }
+        }
         updateDateTimeDisplay()
         applyDateTimeLayoutAlignment(prefs.homeAlignment)
         updateFocusModeIconPlacement(showRingClock)
@@ -525,11 +610,27 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
         }
     }
 
+    private fun ensureDateFormats(): Pair<SimpleDateFormat, SimpleDateFormat> {
+        val locale = Locale.getDefault()
+        val defaultFmt = cachedDefaultDateFormat
+        val ringFmt = cachedRingDateFormat
+        if (cachedDateLocale == locale && defaultFmt != null && ringFmt != null) {
+            return defaultFmt to ringFmt
+        }
+        val newDefault = SimpleDateFormat("EEE, d MMM", locale)
+        val newRing = SimpleDateFormat("EEEE, d MMMM", locale)
+        cachedDateLocale = locale
+        cachedDefaultDateFormat = newDefault
+        cachedRingDateFormat = newRing
+        return newDefault to newRing
+    }
+
     private fun updateDateTimeDisplay() {
         if (!binding.dateTimeLayout.isVisible) return
-        val defaultDateFormat = SimpleDateFormat("EEE, d MMM", Locale.getDefault())
-        var defaultDateText = defaultDateFormat.format(Date())
-        var ringDateText = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())
+        val (defaultDateFormat, ringDateFormat) = ensureDateFormats()
+        reusableDate.time = System.currentTimeMillis()
+        var defaultDateText = defaultDateFormat.format(reusableDate)
+        var ringDateText = ringDateFormat.format(reusableDate)
 
         if (!prefs.showStatusBar) {
             currentBatteryLevel()?.let { battery ->
@@ -540,7 +641,365 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
 
         binding.date?.text = defaultDateText.replace(".,", ",")
         binding.ringDate.text = ringDateText.replace(".,", ",")
+        val locale = Locale.getDefault()
+        binding.stackedClockDay?.text = SimpleDateFormat("EEE", locale).format(reusableDate).uppercase(locale)
+        binding.stackedClockDate?.text = SimpleDateFormat("d MMM", locale).format(reusableDate)
+        binding.analogClockDay?.text = SimpleDateFormat("EEEE", locale).format(reusableDate).uppercase(locale)
+        binding.analogClockDate?.text = SimpleDateFormat("d MMM", locale).format(reusableDate)
+        populateDailyInspiration()
         updateDayProgressClock()
+    }
+
+    private fun initPrayerCheckerListeners() {
+        binding.prayerCheckerStrip?.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            promptMarkPrayerDone()
+        }
+    }
+
+    private fun populatePrayerCheckerStrip() {
+        val strip = safeBinding?.prayerCheckerStrip ?: return
+        if (!prefs.showPrayerOnHome || !prefs.showPrayerCheckerOnHome) {
+            strip.isVisible = false
+            return
+        }
+        val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val logged = prefs.getPrayerLogs()
+            .filter { it.dateKey == todayKey }
+            .map { it.prayerKey }
+            .toSet()
+
+        val nowMillis = System.currentTimeMillis()
+        val prayerStarts = sukun.minimalist.app.launcher.com.helper.getTodayPrayerStartMillis(prefs, Date(nowMillis))
+
+        val dots = listOf(
+            "fajr" to binding.prayerDotFajr,
+            "dhuhr" to binding.prayerDotDhuhr,
+            "asr" to binding.prayerDotAsr,
+            "maghrib" to binding.prayerDotMaghrib,
+            "isha" to binding.prayerDotIsha,
+        )
+        dots.forEach { (key, dot) ->
+            if (dot == null) return@forEach
+            val done = key in logged
+            val isDue = (prayerStarts[key] ?: Long.MAX_VALUE) <= nowMillis
+            when {
+                done -> {
+                    dot.setBackgroundResource(R.drawable.bg_whisper_dot_filled)
+                    dot.alpha = 0.92f
+                }
+                isDue -> {
+                    dot.setBackgroundResource(R.drawable.bg_whisper_dot_ring)
+                    dot.alpha = 0.85f
+                }
+                else -> {
+                    dot.setBackgroundResource(R.drawable.bg_whisper_dot_filled)
+                    dot.alpha = 0.24f
+                }
+            }
+        }
+        strip.isVisible = true
+        strip.bringToFront()
+    }
+
+    private fun populateDailyInspiration() {
+        val container = safeBinding?.dailyInspirationContainer ?: return
+        val mode = prefs.dailyInspirationMode
+        if (mode == sukun.minimalist.app.launcher.com.data.DailyInspirationProvider.MODE_OFF ||
+            binding.setDefaultLauncher.isVisible
+        ) {
+            container.isVisible = false
+            return
+        }
+        val ctx = context ?: return
+        val entry = sukun.minimalist.app.launcher.com.data.DailyInspirationProvider.getTodayEntry(
+            context = ctx,
+            mode = mode,
+            shuffleOffset = prefs.dailyInspirationShuffleOffset,
+        )
+        if (entry == null) {
+            container.isVisible = false
+            return
+        }
+        binding.tvDailyInspirationText?.text = "“${entry.text}”"
+        binding.tvDailyInspirationRef?.text = entry.reference
+        container.isVisible = true
+    }
+
+    private fun showDailyInspirationDialog() {
+        val ctx = context ?: return
+        val mode = prefs.dailyInspirationMode
+        val entry = sukun.minimalist.app.launcher.com.data.DailyInspirationProvider.getTodayEntry(
+            context = ctx,
+            mode = mode,
+            shuffleOffset = prefs.dailyInspirationShuffleOffset,
+        ) ?: return
+        val d = resources.displayMetrics.density
+        val primaryColor = ctx.getColorFromAttr(R.attr.primaryColor)
+        val inverseColor = ctx.getColorFromAttr(R.attr.primaryInverseColor)
+        val mutedColor = ctx.getColorFromAttr(R.attr.primaryColorTrans50)
+
+        val outer = FrameLayout(ctx).apply {
+            val p = (20 * d).toInt()
+            setPadding(p, p, p, p)
+        }
+        val card = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.rounded_rect_dialog)
+            elevation = 12 * d
+            val p = (22 * d).toInt()
+            setPadding(p, p, p, p)
+        }
+        outer.addView(card)
+
+        // Header row: title + Saved count link
+        val headerRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleTv = TextView(ctx).apply {
+            text = if (entry.isQuran) "Daily Qur'an Verse" else "Daily Reflection"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTextColor(primaryColor)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val savedListCount = prefs.getSavedInspirations().size
+        val savedBtn = TextView(ctx).apply {
+            text = if (savedListCount > 0) "Saved ($savedListCount)" else "Saved"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(primaryColor)
+            setBackgroundResource(R.drawable.bg_chip_unselected)
+            setPadding((10 * d).toInt(), (5 * d).toInt(), (10 * d).toInt(), (5 * d).toInt())
+        }
+        headerRow.addView(titleTv)
+        headerRow.addView(savedBtn)
+        card.addView(headerRow)
+
+        val quoteTv = TextView(ctx).apply {
+            text = "“${entry.text}”"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(primaryColor)
+            setLineSpacing(4f * d, 1f)
+            setPadding(0, (16 * d).toInt(), 0, (10 * d).toInt())
+        }
+        val refTv = TextView(ctx).apply {
+            text = "— ${entry.reference}"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(mutedColor)
+            setPadding(0, 0, 0, (18 * d).toInt())
+        }
+        card.addView(quoteTv)
+        card.addView(refTv)
+
+        val actionsRow1 = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        var isSaved = prefs.isInspirationSaved(entry.text)
+        val btnBookmark = TextView(ctx).apply {
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setPadding((12 * d).toInt(), (11 * d).toInt(), (12 * d).toInt(), (11 * d).toInt())
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = (6 * d).toInt()
+            }
+        }
+        fun renderBookmarkBtn() {
+            btnBookmark.text = if (isSaved) "♥ Saved" else "♡ Save"
+            btnBookmark.setBackgroundResource(
+                if (isSaved) R.drawable.bg_chip_selected else R.drawable.bg_dialog_secondary_button
+            )
+            btnBookmark.setTextColor(if (isSaved) inverseColor else primaryColor)
+        }
+        renderBookmarkBtn()
+
+        val btnCopy = TextView(ctx).apply {
+            text = "Copy"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextColor(primaryColor)
+            setBackgroundResource(R.drawable.bg_dialog_secondary_button)
+            setPadding((12 * d).toInt(), (11 * d).toInt(), (12 * d).toInt(), (11 * d).toInt())
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = (6 * d).toInt()
+            }
+        }
+        actionsRow1.addView(btnBookmark)
+        actionsRow1.addView(btnCopy)
+        card.addView(actionsRow1)
+
+        val btnNext = TextView(ctx).apply {
+            text = "Show another"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(inverseColor)
+            setBackgroundResource(R.drawable.bg_dialog_primary_button)
+            setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (10 * d).toInt() }
+        }
+        card.addView(btnNext)
+
+        val dialog = AlertDialog.Builder(ctx).setView(outer).create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        btnBookmark.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            isSaved = prefs.toggleSavedInspiration(entry.text, entry.reference, entry.isQuran)
+            renderBookmarkBtn()
+            val count = prefs.getSavedInspirations().size
+            savedBtn.text = if (count > 0) "Saved ($count)" else "Saved"
+            ctx.showToast(if (isSaved) "Saved to favorites" else "Removed from favorites")
+        }
+        btnCopy.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Sukun", "“${entry.text}” — ${entry.reference}"))
+            ctx.showToast("Copied")
+        }
+        btnNext.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            dialog.dismiss()
+            prefs.dailyInspirationShuffleOffset = prefs.dailyInspirationShuffleOffset + 1
+            populateDailyInspiration()
+        }
+        savedBtn.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            dialog.dismiss()
+            showSavedInspirationsDialog()
+        }
+        dialog.show()
+    }
+
+    private fun showSavedInspirationsDialog() {
+        val ctx = context ?: return
+        val d = resources.displayMetrics.density
+        val primaryColor = ctx.getColorFromAttr(R.attr.primaryColor)
+        val inverseColor = ctx.getColorFromAttr(R.attr.primaryInverseColor)
+        val mutedColor = ctx.getColorFromAttr(R.attr.primaryColorTrans50)
+
+        val outer = FrameLayout(ctx).apply {
+            val p = (20 * d).toInt()
+            setPadding(p, p, p, p)
+        }
+        val card = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.rounded_rect_dialog)
+            elevation = 12 * d
+            val p = (20 * d).toInt()
+            setPadding(p, p, p, p)
+        }
+        outer.addView(card)
+
+        val titleTv = TextView(ctx).apply {
+            text = "Saved Verses & Quotes"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextColor(primaryColor)
+            setPadding(0, 0, 0, (12 * d).toInt())
+        }
+        card.addView(titleTv)
+
+        val scroll = android.widget.ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (340 * d).toInt(),
+            )
+            isVerticalScrollBarEnabled = false
+        }
+        val listLayout = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        scroll.addView(listLayout)
+        card.addView(scroll)
+
+        fun renderSaved() {
+            listLayout.removeAllViews()
+            val items = prefs.getSavedInspirations()
+            if (items.isEmpty()) {
+                listLayout.addView(TextView(ctx).apply {
+                    text = "No saved verses or quotes yet. Tap ♡ Save on any daily reflection to keep it here."
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextColor(mutedColor)
+                    gravity = Gravity.CENTER
+                    setPadding((8 * d).toInt(), (48 * d).toInt(), (8 * d).toInt(), (48 * d).toInt())
+                })
+                return
+            }
+            items.forEachIndexed { idx, item ->
+                val bgRes = when {
+                    items.size == 1 -> R.drawable.bg_m3_group_single
+                    idx == 0 -> R.drawable.bg_m3_group_top
+                    idx == items.lastIndex -> R.drawable.bg_m3_group_bottom
+                    else -> R.drawable.bg_m3_group_middle
+                }
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundResource(bgRes)
+                    setPadding((14 * d).toInt(), (12 * d).toInt(), (14 * d).toInt(), (12 * d).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { if (idx > 0) topMargin = (3 * d).toInt() }
+                }
+                row.addView(TextView(ctx).apply {
+                    text = "“${item.text}”"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextColor(primaryColor)
+                    setLineSpacing(3f * d, 1f)
+                })
+                val bottomLine = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, (6 * d).toInt(), 0, 0)
+                }
+                bottomLine.addView(TextView(ctx).apply {
+                    text = "— ${item.reference}"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(mutedColor)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                val removeTv = TextView(ctx).apply {
+                    text = "Remove"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(mutedColor)
+                    setPadding((8 * d).toInt(), (4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt())
+                    setOnClickListener { v ->
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        prefs.toggleSavedInspiration(item.text, item.reference, item.isQuran)
+                        renderSaved()
+                    }
+                }
+                bottomLine.addView(removeTv)
+                row.addView(bottomLine)
+                row.setOnClickListener {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Sukun", "“${item.text}” — ${item.reference}"))
+                    ctx.showToast("Copied")
+                }
+                listLayout.addView(row)
+            }
+        }
+        renderSaved()
+
+        val doneBtn = TextView(ctx).apply {
+            text = "Done"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(inverseColor)
+            setBackgroundResource(R.drawable.bg_dialog_primary_button)
+            setPadding((16 * d).toInt(), (11 * d).toInt(), (16 * d).toInt(), (11 * d).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (14 * d).toInt() }
+        }
+        card.addView(doneBtn)
+
+        val dialog = AlertDialog.Builder(ctx).setView(outer).create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        doneBtn.setOnClickListener { dialog.dismiss() }
+        dialog.show()
     }
 
     private fun updateDayProgressClock() {
@@ -554,6 +1013,8 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             else -> (nowMinutes - startMinutes).toFloat() / (endMinutes - startMinutes).toFloat()
         }
         binding.dayProgressRingView.setElapsedFraction(elapsedFraction)
+        binding.stackedDayProgress?.progress = (elapsedFraction * 100f).toInt().coerceIn(0, 100)
+        binding.analogClockView?.updateNow()
     }
 
     private fun populateWeather(weather: WeatherData?) {
@@ -622,30 +1083,186 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
     }
 
     private fun promptMarkPrayerDone() {
-        val state = currentPrayerState ?: return
-        val prayerKeyToMark = state.prayerKeyToMark()
-        val prayerName = sukun.minimalist.app.launcher.com.helper.getPrayerName(requireContext(), prayerKeyToMark)
-        AlertDialog.Builder(requireContext())
-            .setTitle(prayerName)
-            .setItems(
-                arrayOf(
-                    getString(R.string.prayer_mark_done),
-                    getString(R.string.prayer_mark_missed)
-                )
-            ) { _, which ->
-                if (which == 0) {
-                    prefs.logPrayer(prayerKeyToMark)
-                    sukun.minimalist.app.launcher.com.helper.sync.AnalyticsRollupManager
-                        .onPrayerMarked(requireContext(), prayerKeyToMark)
-                    viewModel.showDialog.postValue(Constants.Dialog.PRAYER_MARKED)
-                } else {
-                    prefs.unmarkPrayer(prayerKeyToMark)
-                    sukun.minimalist.app.launcher.com.helper.sync.AnalyticsRollupManager
-                        .onPrayerUnmarked(requireContext(), prayerKeyToMark)
-                    requireContext().showToast(R.string.prayer_marked_missed)
-                }
+        val ctx = context ?: return
+        val prayerKeys = listOf("fajr", "dhuhr", "asr", "maghrib", "isha")
+        val todayKey = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val loggedToday = prefs.getPrayerLogs()
+            .filter { it.dateKey == todayKey }
+            .map { it.prayerKey }
+            .toMutableSet()
+
+        val nowMillis = System.currentTimeMillis()
+        val prayerStarts = sukun.minimalist.app.launcher.com.helper.getTodayPrayerStartMillis(prefs, Date(nowMillis))
+        val use24h = prefs.timeFormat24h
+
+        val dialogView = LayoutInflater.from(ctx).inflate(R.layout.dialog_today_prayers, null)
+        val dialog = AlertDialog.Builder(ctx).setView(dialogView).create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val tvDate = dialogView.findViewById<TextView>(R.id.tvTodayPrayersDate)
+        val tvCount = dialogView.findViewById<TextView>(R.id.tvTodayPrayersCount)
+        val pbProgress = dialogView.findViewById<android.widget.ProgressBar>(R.id.pbTodayPrayers)
+        val listContainer = dialogView.findViewById<LinearLayout>(R.id.todayPrayersListContainer)
+        val tvNote = dialogView.findViewById<TextView>(R.id.tvTodayPrayersNote)
+        val btnAnalytics = dialogView.findViewById<View>(R.id.btnTodayPrayersAnalytics)
+        val btnDone = dialogView.findViewById<View>(R.id.btnTodayPrayersDone)
+
+        tvDate.text = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date())
+        val primaryColor = ctx.getColorFromAttr(R.attr.primaryColor)
+        val inverseColor = ctx.getColorFromAttr(R.attr.primaryInverseColor)
+        val mutedColor = ctx.getColorFromAttr(R.attr.primaryColorTrans50)
+        val d = resources.displayMetrics.density
+
+        fun renderList() {
+            val doneCount = prayerKeys.count { it in loggedToday }
+            tvCount.text = "$doneCount / 5"
+            tvCount.setBackgroundResource(
+                if (doneCount == 5) R.drawable.bg_chip_selected else R.drawable.bg_chip_unselected
+            )
+            tvCount.setTextColor(if (doneCount == 5) inverseColor else primaryColor)
+            pbProgress.progress = doneCount
+            tvNote.text = when (doneCount) {
+                5 -> "All 5 prayers offered today"
+                0 -> "Tap any prayer to mark it offered"
+                else -> "${5 - doneCount} remaining today · tap to check in"
             }
-            .show()
+
+            listContainer.removeAllViews()
+            prayerKeys.forEachIndexed { idx, key ->
+                val isDone = key in loggedToday
+                val startMillis = prayerStarts[key] ?: 0L
+                val isDue = startMillis <= nowMillis
+                val timeLabel = if (startMillis > 0L) {
+                    sukun.minimalist.app.launcher.com.helper.formatPrayerClockTime(startMillis, use24h)
+                } else ""
+                val bgRes = when (idx) {
+                    0 -> R.drawable.bg_m3_group_top
+                    prayerKeys.lastIndex -> R.drawable.bg_m3_group_bottom
+                    else -> R.drawable.bg_m3_group_middle
+                }
+
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setBackgroundResource(bgRes)
+                    setPadding((14 * d).toInt(), (12 * d).toInt(), (14 * d).toInt(), (12 * d).toInt())
+                    isClickable = true
+                    isFocusable = true
+                    alpha = if (isDone || isDue) 1f else 0.55f
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        if (idx > 0) topMargin = (3 * d).toInt()
+                    }
+                }
+
+                val circleSize = (22 * d).toInt()
+                val checkBadge = TextView(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(circleSize, circleSize).apply {
+                        marginEnd = (12 * d).toInt()
+                    }
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    when {
+                        isDone -> {
+                            text = "✓"
+                            setTextColor(inverseColor)
+                            setBackgroundResource(R.drawable.bg_whisper_dot_filled)
+                            alpha = 0.95f
+                        }
+                        isDue -> {
+                            text = ""
+                            setBackgroundResource(R.drawable.bg_whisper_dot_ring)
+                            alpha = 0.85f
+                        }
+                        else -> {
+                            text = ""
+                            setBackgroundResource(R.drawable.bg_whisper_dot_ring)
+                            alpha = 0.35f
+                        }
+                    }
+                }
+
+                val prayerDisplayName = sukun.minimalist.app.launcher.com.helper.getPrayerName(ctx, key)
+                val nameTv = TextView(ctx).apply {
+                    text = prayerDisplayName
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    setTextColor(primaryColor)
+                    alpha = if (isDone || isDue) 0.95f else 0.72f
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+
+                val statusTv = TextView(ctx).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    when {
+                        isDone -> {
+                            text = if (timeLabel.isNotBlank()) "Offered · $timeLabel" else "Offered"
+                            setTextColor(primaryColor)
+                            alpha = 0.85f
+                        }
+                        isDue -> {
+                            text = if (timeLabel.isNotBlank()) "Not marked · $timeLabel" else "Not marked"
+                            setTextColor(mutedColor)
+                            alpha = 0.9f
+                        }
+                        else -> {
+                            text = if (timeLabel.isNotBlank()) timeLabel else "Upcoming"
+                            setTextColor(mutedColor)
+                            alpha = 0.75f
+                        }
+                    }
+                }
+
+                row.addView(checkBadge)
+                row.addView(nameTv)
+                row.addView(statusTv)
+
+                row.setOnClickListener { v ->
+                    if (!isDone && !isDue) {
+                        val msg = if (timeLabel.isNotBlank()) {
+                            "$prayerDisplayName time hasn't started yet ($timeLabel)"
+                        } else {
+                            "$prayerDisplayName time hasn't started yet"
+                        }
+                        ctx.showToast(msg)
+                        return@setOnClickListener
+                    }
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    if (isDone) {
+                        loggedToday.remove(key)
+                        prefs.unmarkPrayer(key)
+                        sukun.minimalist.app.launcher.com.helper.sync.AnalyticsRollupManager
+                            .onPrayerUnmarked(ctx, key)
+                    } else {
+                        loggedToday.add(key)
+                        prefs.logPrayer(key)
+                        sukun.minimalist.app.launcher.com.helper.sync.AnalyticsRollupManager
+                            .onPrayerMarked(ctx, key)
+                    }
+                    renderList()
+                    populatePrayerCheckerStrip()
+                }
+                listContainer.addView(row)
+            }
+        }
+
+        renderList()
+
+        btnAnalytics.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            dialog.dismiss()
+            try {
+                findNavController().navigate(R.id.action_mainFragment_to_prayerAnalyticsFragment)
+            } catch (_: Exception) { }
+        }
+        btnDone.setOnClickListener {
+            dialog.dismiss()
+        }
+        dialog.setOnDismissListener {
+            viewModel.refreshHome(false)
+        }
+        dialog.show()
     }
 
     private fun updateTodoIconCount() {
@@ -673,13 +1290,24 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
 
     private fun syncFocusModeState(): Boolean {
         val isFocusModeActive = prefs.isFocusModeActive()
-        binding.focusModeStatus?.isVisible = isFocusModeActive
+        val wasVisible = binding.focusModeStatus.isVisible
+        if (wasVisible != isFocusModeActive) {
+            binding.focusModeStatus.isVisible = isFocusModeActive
+        }
         if (isFocusModeActive) {
-            binding.focusModeStatus?.text = prefs.getFocusModeStatus(requireContext())
-            positionOverlayText()
+            val nextText = prefs.getFocusModeStatus(requireContext())
+            if (binding.focusModeStatus.text?.toString() != nextText) {
+                binding.focusModeStatus.text = nextText
+            }
+            if (!wasVisible) {
+                positionOverlayText()
+            }
             startFocusModeTicker()
         } else {
             stopFocusModeTicker()
+            if (wasVisible) {
+                positionOverlayText()
+            }
         }
         updateStatusBarVisibility(isFocusModeActive)
         updateFocusModeIconAppearance(isFocusModeActive)
@@ -692,7 +1320,7 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
         val color = context.getColorFromAttr(
             if (active) R.attr.primaryColor else R.attr.primaryColorTrans50
         )
-        val alpha = if (active) 1f else 0.42f
+        val alpha = if (active) 1f else 0.72f
         val tint = ColorStateList.valueOf(color)
         binding.focusModeIconRing.imageTintList = tint
         binding.focusModeIconStandard.imageTintList = tint
@@ -751,23 +1379,48 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
     private fun finishOverlayTextLayout(horizontalGravity: Int = prefs.homeAlignment) {
         val binding = safeBinding ?: return
         try {
-            val spacing = 12.dpToPx()
+            val overlayGap = 4.dpToPx()
+            val appsTopGap = 10.dpToPx()
             val weatherTopMargin = overlayContentTopMargin(binding)
             val cornerReserve = overlayCornerReserveForAlignment(binding, horizontalGravity)
             val availableWidth = overlayAvailableWidth(horizontalGravity, cornerReserve)
 
             val weatherHeight = visibleOverlayHeight(binding.weatherText, availableWidth)
             val prayerTopMargin = if (binding.weatherText?.isVisible == true) {
-                weatherTopMargin + weatherHeight + spacing
+                weatherTopMargin + weatherHeight + overlayGap
             } else {
                 weatherTopMargin
             }
             updateOverlayLayout(binding.prayerText, horizontalGravity, prayerTopMargin, cornerReserve)
 
             val prayerHeight = visibleOverlayHeight(binding.prayerText, availableWidth)
+            val checkerTopMargin = when {
+                binding.prayerText.isVisible -> prayerTopMargin + prayerHeight + overlayGap
+                binding.weatherText.isVisible -> weatherTopMargin + weatherHeight + overlayGap
+                else -> weatherTopMargin
+            }
+            binding.prayerCheckerStrip?.let { strip ->
+                if (strip.isVisible) {
+                    val lp = (strip.layoutParams as? FrameLayout.LayoutParams)
+                        ?: FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.WRAP_CONTENT,
+                            FrameLayout.LayoutParams.WRAP_CONTENT,
+                        )
+                    val hGravity = frameHorizontalGravity(horizontalGravity)
+                    lp.gravity = Gravity.TOP or hGravity
+                    lp.topMargin = checkerTopMargin
+                    lp.marginStart = if (hGravity == Gravity.START) 24.dpToPx() else 0
+                    lp.marginEnd = if (hGravity == Gravity.END) 24.dpToPx() else 0
+                    strip.layoutParams = lp
+                }
+            }
+            val checkerHeight = binding.prayerCheckerStrip?.takeIf { it.isVisible }
+                ?.let { visibleOverlayHeight(it) } ?: 0
+
             val focusTopMargin = when {
-                binding.prayerText.isVisible -> prayerTopMargin + prayerHeight + spacing
-                binding.weatherText.isVisible -> weatherTopMargin + weatherHeight + spacing
+                binding.prayerCheckerStrip?.isVisible == true -> checkerTopMargin + checkerHeight + overlayGap
+                binding.prayerText.isVisible -> prayerTopMargin + prayerHeight + overlayGap
+                binding.weatherText.isVisible -> weatherTopMargin + weatherHeight + overlayGap
                 else -> weatherTopMargin
             }
             updateOverlayLayout(binding.focusModeStatus, horizontalGravity, focusTopMargin, cornerReserve)
@@ -775,6 +1428,7 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             val focusHeight = visibleOverlayHeight(binding.focusModeStatus, availableWidth)
             val overlayBottom = when {
                 binding.focusModeStatus.isVisible -> focusTopMargin + focusHeight
+                binding.prayerCheckerStrip?.isVisible == true -> checkerTopMargin + checkerHeight
                 binding.prayerText.isVisible -> prayerTopMargin + prayerHeight
                 binding.weatherText.isVisible -> weatherTopMargin + weatherHeight
                 else -> getDateTimeBottom() ?: 0
@@ -786,7 +1440,7 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             } else {
                 overlayBottom
             }
-            updateHomeAppsTopPadding(topOverlayBottom + spacing)
+            updateHomeAppsTopPadding(topOverlayBottom + appsTopGap)
             bringOverlayViewsToFront()
         } catch (_: Throwable) {
             // View was likely destroyed while this runnable executed; safely ignore
@@ -893,42 +1547,76 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
         val params = overlayView.layoutParams as? FrameLayout.LayoutParams ?: return
         val horizontalMargin = 24.dpToPx()
         val frameGravity = frameHorizontalGravity(horizontalGravity)
+        val targetGravity = Gravity.TOP or frameGravity
 
-        params.topMargin = topMargin
-        params.gravity = Gravity.TOP or frameGravity
+        val targetWidth: Int
+        val targetMarginStart: Int
+        val targetMarginEnd: Int
+        val targetMaxWidth: Int
+        val targetTextAlignment: Int
+        val targetViewGravity: Int
 
         if (frameGravity == Gravity.CENTER_HORIZONTAL) {
-            params.width = FrameLayout.LayoutParams.MATCH_PARENT
-            params.marginStart = horizontalMargin
-            params.marginEnd = horizontalMargin
-            overlayView.maxWidth = Int.MAX_VALUE
-            overlayView.textAlignment = View.TEXT_ALIGNMENT_CENTER
-            overlayView.gravity = Gravity.CENTER_HORIZONTAL
+            targetWidth = FrameLayout.LayoutParams.MATCH_PARENT
+            targetMarginStart = horizontalMargin
+            targetMarginEnd = horizontalMargin
+            targetMaxWidth = Int.MAX_VALUE
+            targetTextAlignment = View.TEXT_ALIGNMENT_CENTER
+            targetViewGravity = Gravity.CENTER_HORIZONTAL
         } else {
             val iconSideInset = horizontalMargin + cornerReserveWidth
             val iconsOnStart = frameHorizontalGravity(topCornerHorizontalGravity()) == Gravity.START
-            params.width = FrameLayout.LayoutParams.WRAP_CONTENT
-            params.marginStart = if (iconsOnStart) iconSideInset else horizontalMargin
-            params.marginEnd = if (iconsOnStart) horizontalMargin else iconSideInset
-            val availableWidth = resources.displayMetrics.widthPixels - params.marginStart - params.marginEnd
-            overlayView.maxWidth = availableWidth.coerceAtLeast(horizontalMargin * 2)
-            overlayView.textAlignment = when (frameGravity) {
+            targetWidth = FrameLayout.LayoutParams.WRAP_CONTENT
+            targetMarginStart = if (iconsOnStart) iconSideInset else horizontalMargin
+            targetMarginEnd = if (iconsOnStart) horizontalMargin else iconSideInset
+            val availableWidth = resources.displayMetrics.widthPixels - targetMarginStart - targetMarginEnd
+            targetMaxWidth = availableWidth.coerceAtLeast(horizontalMargin * 2)
+            targetTextAlignment = when (frameGravity) {
                 Gravity.END -> View.TEXT_ALIGNMENT_VIEW_END
                 else -> View.TEXT_ALIGNMENT_VIEW_START
             }
-            overlayView.gravity = textHorizontalGravity(horizontalGravity)
+            targetViewGravity = textHorizontalGravity(horizontalGravity)
         }
-        overlayView.layoutParams = params
+
+        if (overlayView.maxWidth != targetMaxWidth) {
+            overlayView.maxWidth = targetMaxWidth
+        }
+        if (overlayView.textAlignment != targetTextAlignment) {
+            overlayView.textAlignment = targetTextAlignment
+        }
+        if (overlayView.gravity != targetViewGravity) {
+            overlayView.gravity = targetViewGravity
+        }
+
+        val layoutChanged = params.topMargin != topMargin ||
+            params.gravity != targetGravity ||
+            params.width != targetWidth ||
+            params.marginStart != targetMarginStart ||
+            params.marginEnd != targetMarginEnd
+        if (layoutChanged) {
+            params.topMargin = topMargin
+            params.gravity = targetGravity
+            params.width = targetWidth
+            params.marginStart = targetMarginStart
+            params.marginEnd = targetMarginEnd
+            overlayView.layoutParams = params
+        }
     }
 
     private fun updateHomeAppsTopPadding(homeAppsMinTop: Int) {
-        binding.homeAppsLayout.setPadding(
-            binding.homeAppsLayout.paddingLeft,
-            max(defaultHomeAppsPaddingTop, homeAppsMinTop),
-            binding.homeAppsLayout.paddingRight,
-            homeAppsBottomPadding(),
-        )
-        adjustHomeAppsLayoutForTextScale()
+        val targetTop = max(defaultHomeAppsPaddingTop, homeAppsMinTop)
+        val targetBottom = homeAppsBottomPadding()
+        if (binding.homeAppsLayout.paddingTop != targetTop ||
+            binding.homeAppsLayout.paddingBottom != targetBottom
+        ) {
+            binding.homeAppsLayout.setPadding(
+                binding.homeAppsLayout.paddingLeft,
+                targetTop,
+                binding.homeAppsLayout.paddingRight,
+                targetBottom,
+            )
+            adjustHomeAppsLayoutForTextScale()
+        }
     }
 
     private fun homeAppTextViews(): List<TextView> = listOf(
@@ -954,38 +1642,74 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             else -> defaultItemPadding
         }
         val horizontalGravity = prefs.homeAlignment
+        val targetGravity = textHorizontalGravity(horizontalGravity)
         homeAppTextViews().forEach { textView ->
-            textView.maxLines = 1
-            textView.ellipsize = TextUtils.TruncateAt.END
-            textView.gravity = textHorizontalGravity(horizontalGravity)
-            textView.setPadding(textView.paddingLeft, itemPadding, textView.paddingRight, itemPadding)
+            if (textView.maxLines != 1) textView.maxLines = 1
+            if (textView.ellipsize != TextUtils.TruncateAt.END) textView.ellipsize = TextUtils.TruncateAt.END
+            if (textView.gravity != targetGravity) textView.gravity = targetGravity
+            if (textView.paddingTop != itemPadding || textView.paddingBottom != itemPadding) {
+                textView.setPadding(textView.paddingLeft, itemPadding, textView.paddingRight, itemPadding)
+            }
             val lp = textView.layoutParams as? LinearLayout.LayoutParams ?: return@forEach
-            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-            lp.weight = 0f
-            textView.layoutParams = lp
+            if (lp.height != ViewGroup.LayoutParams.WRAP_CONTENT || lp.weight != 0f) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                lp.weight = 0f
+                textView.layoutParams = lp
+            }
         }
-        binding.homeAppsLayout.setPadding(
-            binding.homeAppsLayout.paddingLeft,
-            binding.homeAppsLayout.paddingTop,
-            binding.homeAppsLayout.paddingRight,
-            homeAppsBottomPadding(),
-        )
+        val targetBottom = homeAppsBottomPadding()
+        if (binding.homeAppsLayout.paddingBottom != targetBottom) {
+            binding.homeAppsLayout.setPadding(
+                binding.homeAppsLayout.paddingLeft,
+                binding.homeAppsLayout.paddingTop,
+                binding.homeAppsLayout.paddingRight,
+                targetBottom,
+            )
+        }
     }
 
     private fun startFocusModeTicker() {
         if (focusModeJob?.isActive == true) return
         focusModeJob = viewLifecycleOwner.lifecycleScope.launch {
             while (isActive) {
+                val focusView = safeBinding?.focusModeStatus ?: break
                 val isFocusModeActive = prefs.isFocusModeActive()
-                binding.focusModeStatus?.isVisible = isFocusModeActive
+                val wasVisible = focusView.isVisible
                 if (!isFocusModeActive) {
+                    val summary = if (wasVisible && prefs.focusModeStartedAt > 0L) {
+                        prefs.finishFocusModeAndRecord(endedEarly = false)
+                    } else {
+                        if (prefs.focusModeEndsAt > 0L) prefs.clearFocusMode()
+                        null
+                    }
+                    focusView.isVisible = false
                     updateFocusModeIconAppearance(false)
                     updateStatusBarVisibility(false)
-                    positionOverlayText()
+                    if (wasVisible) positionOverlayText()
+                    if (summary != null && isAdded) {
+                        focusView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        SettingsDialogsHelper.showFocusCompletionDialog(
+                            context = requireContext(),
+                            sessionMinutes = summary.sessionMinutes,
+                            todayMinutes = summary.todayMinutes,
+                            streakDays = summary.streakDays,
+                            endedEarly = false,
+                        )
+                    }
                     break
                 }
-                binding.focusModeStatus?.text = prefs.getFocusModeStatus(requireContext())
-                positionOverlayText()
+                val prevLineCount = focusView.lineCount
+                val nextText = prefs.getFocusModeStatus(requireContext())
+                if (focusView.text?.toString() != nextText) {
+                    focusView.text = nextText
+                }
+                if (!wasVisible) {
+                    focusView.isVisible = true
+                    bringOverlayViewsToFront()
+                    positionOverlayText()
+                } else if (prevLineCount > 0 && focusView.lineCount > 0 && focusView.lineCount != prevLineCount) {
+                    positionOverlayText()
+                }
                 delay(1000)
             }
             focusModeJob = null
@@ -1102,10 +1826,21 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
                 }
                 nextRefreshElapsed = 0L
                 retryDelayMs = prayerRefreshBackoffStartMs
-                binding.prayerText?.text = prayerState.toOverlayText(requireContext())
-                binding.prayerText?.isVisible = true
-                bringOverlayViewsToFront()
-                positionOverlayText()
+                val prayerView = safeBinding?.prayerText ?: break
+                val wasVisible = prayerView.isVisible
+                val prevLineCount = prayerView.lineCount
+                val prevHeight = prayerView.height
+                val nextText = prayerState.toOverlayText(requireContext())
+                if (prayerView.text?.toString() != nextText) {
+                    prayerView.text = nextText
+                }
+                if (!wasVisible) {
+                    prayerView.isVisible = true
+                    bringOverlayViewsToFront()
+                    positionOverlayText()
+                } else if (prayerView.lineCount != prevLineCount || prayerView.height != prevHeight) {
+                    positionOverlayText()
+                }
                 delay(1000)
             }
             prayerJob = null
@@ -1205,7 +1940,6 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
     }
 
     private fun scheduleTopCornerStackLayout() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         val binding = safeBinding ?: return
         val layout = binding.mainLayout
 
@@ -1241,21 +1975,32 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             binding.topCornerStack.gravity = iconsGravity
             binding.tvScreenTime?.gravity = iconsGravity
 
-            binding.topCornerStack.layoutParams =
-                (binding.topCornerStack.layoutParams as? FrameLayout.LayoutParams)?.apply {
-                    topMargin = topCornerStackTopMargin(binding)
-                    marginStart = horizontalMargin
-                    marginEnd = horizontalMargin
-                    gravity = iconsGravity or Gravity.TOP
-                } ?: FrameLayout.LayoutParams(
+            val targetTopMargin = topCornerStackTopMargin(binding)
+            val targetGravity = iconsGravity or Gravity.TOP
+            val existingParams = binding.topCornerStack.layoutParams as? FrameLayout.LayoutParams
+            if (existingParams != null) {
+                if (existingParams.topMargin != targetTopMargin ||
+                    existingParams.marginStart != horizontalMargin ||
+                    existingParams.marginEnd != horizontalMargin ||
+                    existingParams.gravity != targetGravity
+                ) {
+                    existingParams.topMargin = targetTopMargin
+                    existingParams.marginStart = horizontalMargin
+                    existingParams.marginEnd = horizontalMargin
+                    existingParams.gravity = targetGravity
+                    binding.topCornerStack.layoutParams = existingParams
+                }
+            } else {
+                binding.topCornerStack.layoutParams = FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                 ).apply {
-                    topMargin = topCornerStackTopMargin(binding)
+                    topMargin = targetTopMargin
                     marginStart = horizontalMargin
                     marginEnd = horizontalMargin
-                    gravity = iconsGravity or Gravity.TOP
+                    gravity = targetGravity
                 }
+            }
             positionFocusModeStandardIcon()
         } catch (_: Throwable) {
         }
@@ -1293,17 +2038,13 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
         val isRtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val alignment = frameHorizontalGravity(prefs.homeAlignment)
         val iconsOnStart = frameHorizontalGravity(topCornerHorizontalGravity()) == Gravity.START
-        val focusOnLeftOfClock = alignment != Gravity.START
+        val iconsOnPhysicalLeft = if (isRtl) !iconsOnStart else iconsOnStart
+        val focusOnPhysicalLeft = if (isRtl) alignment == Gravity.START else alignment != Gravity.START
         val anchor = when {
             binding.clock.isVisible -> binding.clock
             binding.date?.isVisible == true -> binding.date
             else -> null
         }
-
-        lp.gravity = Gravity.TOP or Gravity.START
-        lp.leftMargin = 0
-        lp.rightMargin = 0
-        lp.marginEnd = 0
 
         val leftX: Int
         val topY: Int
@@ -1311,23 +2052,23 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             val stack = binding.topCornerStack
             if (stack.isVisible) {
                 val (sx, sy) = offsetInParent(parent, stack)
-                leftX = if (iconsOnStart) {
+                leftX = if (iconsOnPhysicalLeft) {
                     sx + stack.width + gap
                 } else {
                     (sx - gap - iconW).coerceAtLeast(edge)
                 }
                 topY = sy
             } else {
-                leftX = 24.dpToPx()
+                leftX = if (isRtl) (parent.width - iconW - 24.dpToPx()).coerceAtLeast(edge) else 24.dpToPx()
                 topY = 56.dpToPx()
             }
         } else {
             val (ax, ay) = offsetInParent(parent, anchor)
-            var x = if (focusOnLeftOfClock) ax - gap - iconW else ax + anchor.width + gap
+            var x = if (focusOnPhysicalLeft) ax - gap - iconW else ax + anchor.width + gap
             val stack = binding.topCornerStack
             if (stack.isVisible && stack.width > 0) {
                 val (sx, _) = offsetInParent(parent, stack)
-                x = if (iconsOnStart) {
+                x = if (iconsOnPhysicalLeft) {
                     x.coerceAtLeast(sx + stack.width + gap)
                 } else {
                     x.coerceAtMost(sx - gap - iconW)
@@ -1339,10 +2080,25 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
 
         val maxLeft = (parent.width - iconW - edge).coerceAtLeast(edge)
         val clampedLeft = leftX.coerceIn(edge, maxLeft)
-        lp.marginStart = if (isRtl) parent.width - clampedLeft - iconW else clampedLeft
-        lp.topMargin = topY.coerceAtLeast(0)
-        icon.layoutParams = lp
-        icon.bringToFront()
+        val targetGravity = Gravity.TOP or Gravity.START
+        val targetMarginStart = if (isRtl) parent.width - clampedLeft - iconW else clampedLeft
+        val targetTopMargin = topY.coerceAtLeast(0)
+        if (lp.gravity != targetGravity ||
+            lp.leftMargin != 0 ||
+            lp.rightMargin != 0 ||
+            lp.marginEnd != 0 ||
+            lp.marginStart != targetMarginStart ||
+            lp.topMargin != targetTopMargin
+        ) {
+            lp.gravity = targetGravity
+            lp.leftMargin = 0
+            lp.rightMargin = 0
+            lp.marginEnd = 0
+            lp.marginStart = targetMarginStart
+            lp.topMargin = targetTopMargin
+            icon.layoutParams = lp
+            icon.bringToFront()
+        }
     }
 
     private fun offsetInParent(parent: View, child: View): Pair<Int, Int> {
@@ -1370,6 +2126,9 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
 
         val homeAppsNum = prefs.homeAppsNum
         binding.homeAppAdd.isVisible = firstEmptyHomeSlot() != null
+        populateDailyInspiration()
+        populatePrayerCheckerStrip()
+        positionOverlayText()
         if (homeAppsNum == 0) {
             hideHomeApps()
             adjustHomeAppsLayoutForTextScale()
@@ -1473,7 +2232,10 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             prefs.appName6 = ""
             prefs.appPackage6 = ""
         }
-        if (homeAppsNum == 6) return
+        if (homeAppsNum == 6) {
+            adjustHomeAppsLayoutForTextScale()
+            return
+        }
 
         showHomeAppSlot(
             binding.homeApp7,
@@ -1487,7 +2249,10 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             prefs.appName7 = ""
             prefs.appPackage7 = ""
         }
-        if (homeAppsNum == 7) return
+        if (homeAppsNum == 7) {
+            adjustHomeAppsLayoutForTextScale()
+            return
+        }
 
         showHomeAppSlot(
             binding.homeApp8,
@@ -1642,7 +2407,8 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
         } catch (_: Exception) {
             null
         }
-        setHomeAppIcon(textView, drawable)
+        val finalDrawable = if (prefs.monochromeIcons) drawable?.asGreyscale() else drawable
+        setHomeAppIcon(textView, finalDrawable)
     }
 
     private fun applyMindfulMorningMask(textView: TextView, packageName: String) {
@@ -1669,10 +2435,10 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             textView.compoundDrawablePadding = 0
             return
         }
-        val iconSize = if (prefs.textSizeScale >= 1.15f) 20.dpToPx() else 24.dpToPx()
+        val iconSize = if (prefs.textSizeScale >= 1.22f) 20.dpToPx() else 24.dpToPx()
         drawable.setBounds(0, 0, iconSize, iconSize)
         textView.setCompoundDrawablesRelative(drawable, null, null, null)
-        textView.compoundDrawablePadding = if (prefs.textSizeScale >= 1.15f) 8.dpToPx() else 12.dpToPx()
+        textView.compoundDrawablePadding = if (prefs.textSizeScale >= 1.22f) 8.dpToPx() else 12.dpToPx()
     }
 
     private fun hideHomeApps() {
@@ -1925,7 +2691,10 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
         val activity = activity ?: return
         val hideForFocus = isFocusModeActive && prefs.focusModeHideStatusBar
         val show = !hideForFocus && prefs.showStatusBar
-        applyLauncherStatusBarVisibility(activity, show)
+        if (lastAppliedStatusBarVisible != show) {
+            lastAppliedStatusBarVisible = show
+            applyLauncherStatusBarVisibility(activity, show)
+        }
         if (show) {
             unregisterSystemTimeReceiver()
         } else {
@@ -1952,44 +2721,48 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             )
             return
         }
-        val intent = Intent()
         try {
-            intent.setClassName(
-                Constants.DIGITAL_WELLBEING_PACKAGE_NAME,
-                Constants.DIGITAL_WELLBEING_ACTIVITY
-            )
-            startActivity(intent)
-        } catch (e: Exception) {
-            e.printStackTrace()
+            findNavController().navigate(R.id.action_mainFragment_to_screenTimeAnalyticsFragment)
+        } catch (_: Exception) {
+            val intent = Intent()
             try {
                 intent.setClassName(
-                    Constants.DIGITAL_WELLBEING_SAMSUNG_PACKAGE_NAME,
-                    Constants.DIGITAL_WELLBEING_SAMSUNG_ACTIVITY
+                    Constants.DIGITAL_WELLBEING_PACKAGE_NAME,
+                    Constants.DIGITAL_WELLBEING_ACTIVITY
                 )
                 startActivity(intent)
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } catch (_: Exception) {
+                try {
+                    intent.setClassName(
+                        Constants.DIGITAL_WELLBEING_SAMSUNG_PACKAGE_NAME,
+                        Constants.DIGITAL_WELLBEING_SAMSUNG_ACTIVITY
+                    )
+                    startActivity(intent)
+                } catch (_: Exception) { }
             }
         }
     }
 
     private fun showLongPressToast() = requireContext().showToast(getString(R.string.long_press_to_select_app))
 
-    // private fun startFocusModeFromDoubleTap() {
-    //     if (!PremiumAccess.hasPremiumAccess(prefs)) {
-    //         (requireActivity() as? MainActivity)?.showUpgradeDialog()
-    //         return
-    //     }
-    //     if (prefs.isFocusModeActive()) {
-    //         requireContext().showToast(R.string.focus_mode_blocked)
-    //         return
-    //     }
-    //     if (!isAccessServiceEnabled(requireContext())) {
-    //         requireContext().showAccessibilityDisclosure()
-    //         return
-    //     }
-    //     showFocusModeDurationPrompt()
-    // }
+    private fun startFocusModeFromDoubleTap() {
+        view?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        if (!PremiumAccess.hasPremiumAccess(prefs)) {
+            (requireActivity() as? MainActivity)?.showUpgradeDialog()
+            return
+        }
+        if (prefs.isFocusModeActive()) {
+            requireContext().showToast(
+                "Focus active · ${prefs.getFocusModeStatus(requireContext())} — tap Focus pill to end"
+            )
+            return
+        }
+        if (!prefs.focusIntroShown) {
+            showFocusIntro()
+            return
+        }
+        showFocusModeDurationPrompt()
+    }
 
     private fun startFocusModeFromHome() {
         if (!prefs.showFocusOnHome) return
@@ -1998,10 +2771,7 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             return
         }
         if (prefs.isFocusModeActive()) {
-            prefs.clearFocusMode()
-            syncFocusModeState()
-            viewModel.refreshHome(false)
-            requireContext().showToast(R.string.focus_mode_ended)
+            promptEndFocusModeEarly(view)
             return
         }
         if (!prefs.focusIntroShown) {
@@ -2009,6 +2779,48 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             return
         }
         showFocusModeDurationPrompt()
+    }
+
+    private fun promptEndFocusModeEarly(anchorView: View?) {
+        val ctx = context ?: return
+        anchorView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        val maxExits = Prefs.MAX_FOCUS_EARLY_EXITS_PER_DAY
+        val remaining = prefs.getRemainingFocusEarlyExitsToday()
+        if (remaining <= 0) {
+            AlertDialog.Builder(ctx)
+                .setTitle(R.string.focus_mode)
+                .setMessage(
+                    "You've used all $maxExits early exits for today.\n\nStay with your session — ${prefs.getFocusModeStatus(ctx)} remaining."
+                )
+                .setPositiveButton("Keep focusing", null)
+                .show()
+            return
+        }
+        val exitWord = if (remaining == 1) "exit" else "exits"
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.focus_mode)
+            .setMessage(
+                "End Focus Mode early?\n\nYou have $remaining of $maxExits early $exitWord left today."
+            )
+            .setPositiveButton("End Focus") { _, _ ->
+                anchorView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                val summary = prefs.finishFocusModeAndRecord(endedEarly = true)
+                syncFocusModeState()
+                viewModel.refreshHome(false)
+                if (summary != null) {
+                    SettingsDialogsHelper.showFocusCompletionDialog(
+                        context = ctx,
+                        sessionMinutes = summary.sessionMinutes,
+                        todayMinutes = summary.todayMinutes,
+                        streakDays = summary.streakDays,
+                        endedEarly = true,
+                    )
+                } else {
+                    ctx.showToast(R.string.focus_mode_ended)
+                }
+            }
+            .setNegativeButton("Keep focusing", null)
+            .show()
     }
 
     private fun showFocusIntro() {
@@ -2026,41 +2838,118 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
     }
 
     private fun showFocusModeDurationPrompt() {
-        val durationOptions = listOf(
-            getString(R.string.focus_15m) to Constants.FocusModeDuration.FIFTEEN_MIN,
-            getString(R.string.focus_30m) to Constants.FocusModeDuration.THIRTY_MIN,
-            getString(R.string.focus_1h) to Constants.FocusModeDuration.ONE_HOUR,
-            getString(R.string.focus_2h) to Constants.FocusModeDuration.TWO_HOURS,
-        )
+        val ctx = context ?: return
         val dialogView = layoutInflater.inflate(R.layout.dialog_focus_mode_duration, null)
-        val dialog = AlertDialog.Builder(requireContext())
+        val dialog = AlertDialog.Builder(ctx)
             .setView(dialogView)
             .create()
-
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
-        dialogView.findViewById<TextView>(R.id.focusDuration15m).setOnClickListener {
-            dialog.dismiss()
-            activateFocusMode(durationOptions[0].second)
+        val tvStatsBadge = dialogView.findViewById<TextView>(R.id.tvFocusSheetStatsBadge)
+        val minsToday = prefs.getFocusMinutesToday()
+        val streak = prefs.getFocusStreakDays()
+        if (minsToday > 0 || streak > 0) {
+            val parts = mutableListOf<String>()
+            if (minsToday > 0) parts.add("Today ${minsToday}m")
+            if (streak > 0) parts.add("${streak}d streak")
+            tvStatsBadge.text = parts.joinToString(" · ")
+            tvStatsBadge.isVisible = true
         }
-        dialogView.findViewById<TextView>(R.id.focusDuration30m).setOnClickListener {
-            dialog.dismiss()
-            activateFocusMode(durationOptions[1].second)
+
+        val tvSelected = dialogView.findViewById<TextView>(R.id.tvFocusSelectedDuration)
+        val tvUntil = dialogView.findViewById<TextView>(R.id.tvFocusUntilTime)
+        val tvScope = dialogView.findViewById<TextView>(R.id.tvFocusScopeSummary)
+        val customRow = dialogView.findViewById<View>(R.id.focusCustomStepperRow)
+        val tvCustomVal = dialogView.findViewById<TextView>(R.id.tvFocusCustomValue)
+        val btnStart = dialogView.findViewById<TextView>(R.id.focusDurationStart)
+
+        val homeCount = (1..prefs.homeAppsNum).count { prefs.getAppPackage(it).isNotBlank() }
+        tvScope.text = if (homeCount > 0) {
+            "Allows your $homeCount Home apps, Clock, Calendar & Calls. Tap the Focus pill anytime to end early."
+        } else {
+            "Allows Clock, Calendar & Calls. Tap the Focus pill anytime to end early."
         }
-        dialogView.findViewById<TextView>(R.id.focusDuration1h).setOnClickListener {
-            dialog.dismiss()
-            activateFocusMode(durationOptions[2].second)
+
+        val presetMinutes = listOf(15, 30, 60, 120)
+        val chips = listOf(
+            15 to dialogView.findViewById<TextView>(R.id.focusDuration15m),
+            30 to dialogView.findViewById<TextView>(R.id.focusDuration30m),
+            60 to dialogView.findViewById<TextView>(R.id.focusDuration1h),
+            120 to dialogView.findViewById<TextView>(R.id.focusDuration2h),
+        )
+        val chipCustom = dialogView.findViewById<TextView>(R.id.focusDurationCustom)
+        val primaryColor = ctx.getColorFromAttr(R.attr.primaryColor)
+        val inverseColor = ctx.getColorFromAttr(R.attr.primaryInverseColor)
+
+        val lastMins = (prefs.focusModeLastDuration / Constants.ONE_MINUTE_IN_MILLIS)
+            .toInt()
+            .coerceIn(5, 240)
+        var selectedMins = if (lastMins in presetMinutes) lastMins else 30
+        var customMode = lastMins !in presetMinutes && lastMins > 0
+        var customMins = if (customMode) lastMins else 45
+
+        val timeFmt = android.text.format.DateFormat.getTimeFormat(ctx)
+
+        fun formatDurationLabel(mins: Int): String = when {
+            mins >= 60 && mins % 60 == 0 -> {
+                val h = mins / 60
+                if (h == 1) "1 hour" else "$h hours"
+            }
+            mins > 60 -> "${mins / 60}h ${mins % 60}m"
+            else -> "$mins min"
         }
-        dialogView.findViewById<TextView>(R.id.focusDuration2h).setOnClickListener {
-            dialog.dismiss()
-            activateFocusMode(durationOptions[3].second)
+
+        fun render() {
+            val activeMins = if (customMode) customMins else selectedMins
+            tvSelected.text = formatDurationLabel(activeMins)
+            val endTime = Date(System.currentTimeMillis() + activeMins * Constants.ONE_MINUTE_IN_MILLIS)
+            tvUntil.text = "Until ${timeFmt.format(endTime)}"
+            tvCustomVal.text = "${customMins} min"
+            customRow.isVisible = customMode
+            btnStart.text = "Start Focus (${if (activeMins >= 60 && activeMins % 60 == 0) "${activeMins / 60}h" else "${activeMins}m"})"
+
+            chips.forEach { (mins, tv) ->
+                val active = !customMode && selectedMins == mins
+                tv.setBackgroundResource(if (active) R.drawable.bg_chip_selected else R.drawable.bg_chip_unselected)
+                tv.setTextColor(if (active) inverseColor else primaryColor)
+            }
+            chipCustom.setBackgroundResource(if (customMode) R.drawable.bg_chip_selected else R.drawable.bg_chip_unselected)
+            chipCustom.setTextColor(if (customMode) inverseColor else primaryColor)
         }
-        dialogView.findViewById<TextView>(R.id.focusDurationCustom).setOnClickListener {
-            dialog.dismiss()
-            showCustomFocusModePrompt()
+
+        render()
+
+        chips.forEach { (mins, tv) ->
+            tv.setOnClickListener { v ->
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                customMode = false
+                selectedMins = mins
+                render()
+            }
         }
-        dialogView.findViewById<TextView>(R.id.focusDurationCancel).setOnClickListener {
+        chipCustom.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            customMode = true
+            render()
+        }
+        dialogView.findViewById<View>(R.id.btnFocusCustomMinus).setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            customMins = (customMins - 5).coerceAtLeast(5)
+            render()
+        }
+        dialogView.findViewById<View>(R.id.btnFocusCustomPlus).setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            customMins = (customMins + 5).coerceAtMost(240)
+            render()
+        }
+        dialogView.findViewById<View>(R.id.focusDurationCancel).setOnClickListener {
             dialog.dismiss()
+        }
+        btnStart.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            val mins = if (customMode) customMins else selectedMins
+            dialog.dismiss()
+            activateFocusMode(mins * Constants.ONE_MINUTE_IN_MILLIS)
         }
 
         dialog.show()
@@ -2115,6 +3004,7 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             return
         }
         pendingFocusModeDuration = null
+        view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         prefs.startFocusMode(durationInMillis)
         syncFocusModeState()
         viewModel.refreshHome(false)
@@ -2124,6 +3014,7 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
         val duration = pendingFocusModeDuration ?: return
         if (!isAccessServiceEnabled(requireContext())) return
         pendingFocusModeDuration = null
+        view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         prefs.startFocusMode(duration)
         syncFocusModeState()
         viewModel.refreshHome(false)
@@ -2229,22 +3120,12 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
                 openHomeSettings()
             }
 
-            // Double-tap gesture disabled — settings UI removed.
-            // override fun onDoubleClick() {
-            //     super.onDoubleClick()
-            //     when (prefs.doubleTapAction) {
-            //         Constants.DoubleTapAction.FOCUS -> startFocusModeFromDoubleTap()
-            //         else -> {
-            //             if (!prefs.lockModeOn) return
-            //             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            //                 MyAccessibilityService.lockScreen(requireContext())
-            //                 binding.lock.performClick()
-            //             } else {
-            //                 lockPhone()
-            //             }
-            //         }
-            //     }
-            // }
+            override fun onDoubleClick() {
+                super.onDoubleClick()
+                if (prefs.doubleTapAction == Constants.DoubleTapAction.FOCUS) {
+                    startFocusModeFromDoubleTap()
+                }
+            }
 
             override fun onClick() {
                 super.onClick()
@@ -2339,7 +3220,12 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
         topCornerStackRunnable = null
         overlayLayoutRunnable = null
         stopFocusModeTicker()
+        stopPrayerTicker()
+        stopDateTimeTicker()
+        mindfulMorningUnmaskJob?.cancel()
+        mindfulMorningUnmaskJob = null
         unregisterSystemTimeReceiver()
+        lastAppliedStatusBarVisible = null
         super.onDestroyView()
         _binding = null
     }

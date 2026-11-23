@@ -3,7 +3,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:animateLayoutChanges="true"
     android:background="?attr/scrimColor">
 
     <LinearLayout
@@ -43,11 +42,13 @@
 
             <ImageView
                 android:id="@+id/searchClose"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/close"
-                android:padding="8dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:padding="12dp"
                 android:src="@drawable/ic_close" />
         </LinearLayout>
 
@@ -64,8 +65,7 @@
                 android:layout_marginHorizontal="56dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
-                android:paddingBottom="160dp"
-                app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
+                android:paddingBottom="160dp" />
 
             <sukun.minimalist.app.launcher.com.widget.AlphabetFastScrollerView
                 android:id="@+id/fastScroller"

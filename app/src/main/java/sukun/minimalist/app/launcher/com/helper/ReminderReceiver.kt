@@ -32,16 +32,15 @@ class ReminderReceiver : BroadcastReceiver() {
         val prefs = Prefs(context)
         val allReminders = prefs.remindersJson.toReminderList().toMutableList()
         val idx = allReminders.indexOfFirst { it.id == id }
-        if (idx >= 0) {
-            val isOnce = allReminders[idx].type == Reminder.Type.ONCE
-            allReminders[idx] = allReminders[idx].copy(
-                fireCount = allReminders[idx].fireCount + 1,
-                enabled = if (isOnce) false else allReminders[idx].enabled
-            )
-            prefs.remindersJson = allReminders.toJsonString()
-            if (allReminders[idx].enabled) ReminderScheduler.schedule(context, allReminders[idx])
-            else ReminderScheduler.cancel(context, allReminders[idx].id)
-        }
+        if (idx < 0 || !allReminders[idx].enabled) return
+        val isOnce = allReminders[idx].type == Reminder.Type.ONCE
+        allReminders[idx] = allReminders[idx].copy(
+            fireCount = allReminders[idx].fireCount + 1,
+            enabled = if (isOnce) false else allReminders[idx].enabled
+        )
+        prefs.remindersJson = allReminders.toJsonString()
+        if (allReminders[idx].enabled) ReminderScheduler.schedule(context, allReminders[idx])
+        else ReminderScheduler.cancel(context, allReminders[idx].id)
 
         showNotification(context, id, title, message)
     }

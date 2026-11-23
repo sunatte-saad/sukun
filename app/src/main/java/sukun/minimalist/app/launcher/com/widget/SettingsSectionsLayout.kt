@@ -29,8 +29,28 @@ class SettingsSectionsLayout @JvmOverloads constructor(
     /** Ids of cards clipped down to their header row. */
     private val collapsedIds = mutableSetOf<Int>()
 
+    /** Ids of cards that start a new M3 Expressive cluster (extra gap above). */
+    private val groupStartIds = mutableSetOf<Int>()
+
     /** Card ids in the order they should be rendered. Ids missing here keep their XML order. */
     private var order: List<Int> = emptyList()
+    private var cachedOrderedChildren: List<View>? = null
+    private var cachedVisibilityMask: Long = -1L
+
+    private fun invalidateOrderedChildren() {
+        cachedOrderedChildren = null
+        cachedVisibilityMask = -1L
+    }
+
+    override fun onViewAdded(child: View?) {
+        super.onViewAdded(child)
+        invalidateOrderedChildren()
+    }
+
+    override fun onViewRemoved(child: View?) {
+        super.onViewRemoved(child)
+        invalidateOrderedChildren()
+    }
 
     var editMode = false
         set(value) {
@@ -51,6 +71,7 @@ class SettingsSectionsLayout @JvmOverloads constructor(
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val gutter = (GUTTER_DP * resources.displayMetrics.density).toInt()
+    private val groupGap = (GROUP_GAP_DP * resources.displayMetrics.density).toInt()
     private var draggingView: View? = null
     private var downX = 0f
     private var downY = 0f
@@ -66,11 +87,24 @@ class SettingsSectionsLayout @JvmOverloads constructor(
     fun setPinned(vararg ids: Int) {
         pinnedIds.clear()
         pinnedIds.addAll(ids.toList())
+        invalidateOrderedChildren()
+    }
+
+    fun setGroupStarts(vararg ids: Int) {
+        groupStartIds.clear()
+        groupStartIds.addAll(ids.toList())
+        requestLayout()
+    }
+
+    private fun gapBeforeRow(rowIndex: Int, firstChild: View): Int {
+        if (rowIndex <= 0) return 0
+        return if (!editMode && firstChild.id in groupStartIds) groupGap else gutter
     }
 
     fun setOrder(ids: List<Int>) {
         if (order == ids) return
         order = ids
+        invalidateOrderedChildren()
         requestLayout()
     }
 
@@ -90,18 +124,40 @@ class SettingsSectionsLayout @JvmOverloads constructor(
     private fun isFullWidthChild(child: View): Boolean =
         editMode || child.id in pinnedIds || child.id in fullWidthIds || child.id !in collapsedIds
 
+    private fun currentVisibilityMask(): Long {
+        var mask = 0L
+        val count = childCount.coerceAtMost(62)
+        for (i in 0 until count) {
+            if (getChildAt(i).visibility != View.GONE) {
+                mask = mask or (1L shl i)
+            }
+        }
+        return mask
+    }
+
     private fun orderedChildren(): List<View> {
+        val mask = currentVisibilityMask()
+        val cached = cachedOrderedChildren
+        if (cached != null && cachedVisibilityMask == mask && childCount <= 62) {
+            return cached
+        }
         val visible = (0 until childCount)
             .map { getChildAt(it) }
             .filter { it.visibility != View.GONE }
-        if (order.isEmpty()) return visible
-        val rank = order.withIndex().associate { (index, id) -> id to index }
-        return visible.sortedWith(
-            compareBy(
-                { if (it.id in pinnedIds) 0 else 1 },
-                { rank[it.id] ?: Int.MAX_VALUE },
+        val result = if (order.isEmpty()) {
+            visible
+        } else {
+            val rank = order.withIndex().associate { (index, id) -> id to index }
+            visible.sortedWith(
+                compareBy(
+                    { if (it.id in pinnedIds) 0 else 1 },
+                    { rank[it.id] ?: Int.MAX_VALUE },
+                )
             )
-        )
+        }
+        cachedOrderedChildren = result
+        cachedVisibilityMask = mask
+        return result
     }
 
     override fun generateLayoutParams(attrs: AttributeSet?): LayoutParams =
@@ -145,35 +201,18 @@ class SettingsSectionsLayout @JvmOverloads constructor(
             }
         }
 
-        val natural = paddingTop + paddingBottom +
-            rows.sumOf { it.height } +
-            g * (rows.size - 1).coerceAtLeast(0)
-        val viewport = viewportHeight(heightMeasureSpec)
-        // Overview layers share leftover height. A single drilled-in page keeps wrap content.
-        val stretchRows = if (children.size <= 1) emptyList() else rows.filter { it.stretch }
-        if (viewport > natural && stretchRows.isNotEmpty()) {
-            val fixed = rows.filter { !it.stretch }.sumOf { it.height }
-            val guttersTotal = g * (rows.size - 1).coerceAtLeast(0)
-            val budget = viewport - paddingTop - paddingBottom - fixed - guttersTotal
-            val each = budget / stretchRows.size
-            var remainder = budget % stretchRows.size
-            stretchRows.forEach { row ->
-                val target = each + if (remainder > 0) 1 else 0
-                if (remainder > 0) remainder -= 1
-                row.height = maxOf(row.height, target)
-            }
-        }
-
-        rows.forEach { row ->
+        var gapsTotal = 0
+        rows.forEachIndexed { rowIdx, row ->
+            gapsTotal += gapBeforeRow(rowIdx, row.cards.first())
             row.cards.forEach { card -> remeasureToHeight(card, row.cellWidth, row.height) }
         }
 
         val total = paddingTop + paddingBottom +
             rows.sumOf { it.height } +
-            g * (rows.size - 1).coerceAtLeast(0)
+            gapsTotal
         setMeasuredDimension(
             width,
-            resolveSize(total.coerceAtLeast(viewport), heightMeasureSpec),
+            resolveSize(total, heightMeasureSpec),
         )
     }
 
@@ -228,24 +267,33 @@ class SettingsSectionsLayout @JvmOverloads constructor(
         val children = orderedChildren()
         val g = gutter
         val animateSiblings = draggingView != null
+        val isRtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
 
         var y = paddingTop
         var index = 0
+        var rowIndex = 0
         while (index < children.size) {
             val child = children[index]
+            y += gapBeforeRow(rowIndex, child)
             val partner = partnerFor(children, index)
 
             if (partner != null) {
                 val rowHeight = maxOf(child.measuredHeight, partner.measuredHeight)
-                layoutCard(child, paddingLeft, y, animateSiblings)
-                layoutCard(partner, paddingLeft + child.measuredWidth + g, y, animateSiblings)
-                y += rowHeight + g
+                if (isRtl) {
+                    layoutCard(partner, paddingLeft, y, animateSiblings)
+                    layoutCard(child, paddingLeft + partner.measuredWidth + g, y, animateSiblings)
+                } else {
+                    layoutCard(child, paddingLeft, y, animateSiblings)
+                    layoutCard(partner, paddingLeft + child.measuredWidth + g, y, animateSiblings)
+                }
+                y += rowHeight
                 index += 2
             } else {
                 layoutCard(child, paddingLeft, y, animateSiblings)
-                y += child.measuredHeight + g
+                y += child.measuredHeight
                 index += 1
             }
+            rowIndex += 1
         }
     }
 
@@ -433,6 +481,7 @@ class SettingsSectionsLayout @JvmOverloads constructor(
         val nextOrder = pinnedOrder() + reordered
         if (nextOrder == order) return
         order = nextOrder
+        invalidateOrderedChildren()
         lastSwapAt = now
         requestLayout()
     }
@@ -446,7 +495,8 @@ class SettingsSectionsLayout @JvmOverloads constructor(
     // endregion
 
     private companion object {
-        const val GUTTER_DP = 8f
+        const val GUTTER_DP = 4f
+        const val GROUP_GAP_DP = 16f
         const val DRAG_Z = 16f
         const val DRAG_SCALE = 1.02f
         const val AUTO_SCROLL_EDGE_DP = 72f

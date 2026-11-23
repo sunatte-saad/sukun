@@ -14,7 +14,7 @@ object PremiumAccess {
         if (prefs.isProUser) return false
         val start = prefs.firstOpenTime
         if (start == 0L) return true
-        return System.currentTimeMillis() - start < Constants.PREMIUM_TRIAL_DURATION_MS
+        return (System.currentTimeMillis() - start) in 0 until Constants.PREMIUM_TRIAL_DURATION_MS
     }
 
     fun trialExpired(prefs: Prefs): Boolean = !prefs.isProUser && !isTrialActive(prefs)

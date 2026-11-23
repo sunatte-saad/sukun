@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/sectionTitle"
-    style="@style/TextDefault"
+    style="@style/TextSmallBold"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:alpha="0.7"
-    android:fontFamily="sans-serif-light"
+    android:alpha="0.55"
+    android:letterSpacing="0.08"
     android:paddingStart="20dp"
     android:paddingEnd="36dp"
     android:paddingTop="18dp"
-    android:paddingBottom="4dp"
+    android:paddingBottom="6dp"
+    android:textAllCaps="true"
     android:textColor="?attr/primaryColor"
-    android:textSize="@dimen/text_small" />
+    android:textSize="12sp" />

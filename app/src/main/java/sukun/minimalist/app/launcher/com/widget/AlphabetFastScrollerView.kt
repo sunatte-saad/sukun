@@ -1,14 +1,14 @@
 package sukun.minimalist.app.launcher.com.widget
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
-
-import android.graphics.Typeface
 import sukun.minimalist.app.launcher.com.R
 import sukun.minimalist.app.launcher.com.helper.getColorFromAttr
 
@@ -23,9 +23,44 @@ class AlphabetFastScrollerView @JvmOverloads constructor(
         typeface = Typeface.DEFAULT_BOLD
     }
 
+    private var primaryColor: Int = 0
+    private var secondaryColor: Int = 0
+    private var defaultTextSizePx: Float = 0f
+    private var selectedTextSizePx: Float = 0f
+
     private var sections: List<String> = emptyList()
     private var selectedIndex = -1
     private var sectionSelectedListener: ((String) -> Unit)? = null
+
+    init {
+        refreshCachedMetrics()
+    }
+
+    private fun refreshCachedMetrics() {
+        primaryColor = context.getColorFromAttr(R.attr.primaryColor)
+        secondaryColor = context.getColorFromAttr(R.attr.primaryColorTrans50)
+        defaultTextSizePx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            11f,
+            resources.displayMetrics
+        )
+        selectedTextSizePx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            13f,
+            resources.displayMetrics
+        )
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        refreshCachedMetrics()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        refreshCachedMetrics()
+        invalidate()
+    }
 
     fun setSections(value: List<String>) {
         if (sections == value) return
@@ -44,24 +79,13 @@ class AlphabetFastScrollerView @JvmOverloads constructor(
 
         val slotHeight = height.toFloat() / sections.size
         val centerX = width / 2f
-        val defaultTextSize = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_SP,
-            11f,
-            resources.displayMetrics
-        ).coerceAtMost(slotHeight * 0.58f)
-        val selectedTextSize = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_SP,
-            13f,
-            resources.displayMetrics
-        ).coerceAtMost(slotHeight * 0.68f)
+        val defaultTextSize = defaultTextSizePx.coerceAtMost(slotHeight * 0.58f)
+        val selectedTextSize = selectedTextSizePx.coerceAtMost(slotHeight * 0.68f)
 
         sections.forEachIndexed { index, section ->
             val isSelected = index == selectedIndex
             textPaint.textSize = if (isSelected) selectedTextSize else defaultTextSize
-            textPaint.color = if (isSelected) 
-                context.getColorFromAttr(R.attr.primaryColor) 
-            else 
-                context.getColorFromAttr(R.attr.primaryColorTrans50)
+            textPaint.color = if (isSelected) primaryColor else secondaryColor
             val centerY = slotHeight * index + slotHeight / 2f
             val baseline = centerY - (textPaint.descent() + textPaint.ascent()) / 2f
             canvas.drawText(section, centerX, baseline, textPaint)

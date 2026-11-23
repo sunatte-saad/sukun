@@ -1,5 +1,7 @@
 package sukun.minimalist.app.launcher.com.ui
 
+import android.widget.LinearLayout
+
 import android.Manifest
 import android.app.TimePickerDialog
 import android.app.admin.DevicePolicyManager
@@ -12,6 +14,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -24,7 +27,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import sukun.minimalist.app.launcher.com.helper.applyLauncherStatusBarVisibility
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.os.bundleOf
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
@@ -97,25 +103,22 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
     private var pendingScreenTimePermissionRequest = false
     private var pendingFocusModeDuration: Long? = null
     // private var pendingDoubleTapLock = false
+    private var scrollLayoutBaseLeftPadding = 0
+    private var scrollLayoutBaseTopPadding = 0
+    private var scrollLayoutBaseRightPadding = 0
     private var scrollLayoutBaseBottomPadding = 0
+    private var systemLeftInset = 0
+    private var systemTopInset = 0
+    private var systemRightInset = 0
+    private var systemBottomInset = 0
+    private var onboardingExtraBottomPadding = 0
     private var sectionsController: SettingsSectionsController? = null
+    private var deleteProgressDialog: AlertDialog? = null
 
     private val googleAuthHelper by lazy { GoogleAuthHelper(requireContext().applicationContext) }
 
     private val locationSuggestions = mutableListOf<String>()
-    private val locationAdapter by lazy {
-        object : ArrayAdapter<String>(requireContext(), android.R.layout.simple_dropdown_item_1line, locationSuggestions) {
-            override fun getFilter() = object : Filter() {
-                override fun performFiltering(constraint: CharSequence?) = FilterResults().apply {
-                    values = locationSuggestions
-                    count = locationSuggestions.size
-                }
-                override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
-                    notifyDataSetChanged()
-                }
-            }
-        }
-    }
+    private var locationAdapter: ArrayAdapter<String>? = null
     private var locationSuggestionJob: Job? = null
     private var cachedDeviceLocationLabel: String? = null
     private var pendingLocationAction: (() -> Unit)? = null
@@ -177,10 +180,13 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
                 return@registerForActivityResult
             }
             if (prefs.isSignedIn) {
+                val appContext = requireContext().applicationContext
+                val hostActivity = requireActivity()
                 viewLifecycleOwner.lifecycleScope.launch {
                     val synced = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        AccountSyncManager.pushManualBackupToDrive(requireContext(), requireActivity())
+                        AccountSyncManager.pushManualBackupToDrive(appContext, hostActivity)
                     }
+                    if (!isAdded || _binding == null) return@launch
                     requireContext().showToast(
                         if (synced) R.string.backup_exported_and_synced
                         else R.string.backup_exported_sync_failed
@@ -216,14 +222,17 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         }
         sukun.minimalist.app.launcher.com.helper.ReminderScheduler.scheduleAll(requireContext())
         if (prefs.isSignedIn) {
+            val appContext = requireContext().applicationContext
+            val hostActivity = requireActivity()
             viewLifecycleOwner.lifecycleScope.launch {
                 val synced = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    AccountSyncManager.pushManualBackupToDrive(requireContext(), requireActivity())
+                    AccountSyncManager.pushManualBackupToDrive(appContext, hostActivity)
                 }
+                if (!isAdded || _binding == null) return@launch
                 requireContext().showToast(
                     if (synced) R.string.backup_imported_and_synced else R.string.backup_imported,
                 )
-                (requireActivity() as? MainActivity)?.restartAfterSettingsImport()
+                (activity as? MainActivity)?.restartAfterSettingsImport()
             }
         } else {
             requireContext().showToast(R.string.backup_imported)
@@ -242,26 +251,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
     }
 
     private fun showPremiumInfoDialog() {
-        val message = buildString {
-            append(getString(R.string.premium_trial_welcome))
-            append("\n\n")
-            when {
-                PremiumAccess.isTrialActive(prefs) -> append(
-                    getString(
-                        R.string.premium_trial_days_left,
-                        PremiumAccess.trialDaysRemaining(prefs),
-                    ),
-                )
-                PremiumAccess.trialExpired(prefs) -> append(getString(R.string.premium_trial_ended))
-            }
-            append("\n\n")
-            append(getString(R.string.premium_mindful_morning_hard_feature))
-        }
-        AlertDialog.Builder(requireContext())
-            .setTitle(R.string.premium_info_title)
-            .setMessage(message)
-            .setPositiveButton(R.string.okay, null)
-            .show()
+        showUpgradeDialog()
     }
 
     private fun showBackupInfoDialog() {
@@ -315,6 +305,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             populateTextSize()
             populateAlignment()
             populateHomeAppIcons()
+            populateMonochromeIcons()
             populateFocusMode()
             populateFocusModeNotificationsLock()
             populateWeatherSettings()
@@ -338,6 +329,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             initObservers()
             (binding.root as? ViewGroup)?.layoutTransition = null
             binding.scrollView.layoutTransition = null
+            setupSettingsInsets()
             initSectionsController()
             requireActivity().onBackPressedDispatcher.addCallback(
                 viewLifecycleOwner,
@@ -358,6 +350,9 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
     }
 
     override fun onClick(view: View) {
+        if (view is SwitchCompat || view is CompoundButton) {
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
         binding.clockStyleSelectLayout?.visibility = View.GONE
         binding.timeFormatSelectLayout?.visibility = View.GONE
         binding.appsNumSelectLayout.visibility = View.GONE
@@ -434,6 +429,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             R.id.alignmentRight -> viewModel.updateHomeAlignment(Gravity.END)
             R.id.alignmentBottom -> updateHomeBottomAlignment()
             R.id.homeAppIcons -> toggleHomeAppIcons()
+            R.id.monochromeIconsOnOff -> toggleMonochromeIcons()
             R.id.todoOnOff -> toggleTodo()
             R.id.goPremium -> showUpgradeDialog()
             R.id.weatherSettings, R.id.weatherOnOff -> toggleInlineWeather()
@@ -451,10 +447,6 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             R.id.prayerSettings, R.id.prayerOnOff -> togglePrayerOnOff()
             R.id.prayerManage, R.id.prayerManageRow -> showPrayerSettingsSheet()
             R.id.prayerSettingsToggle -> showPrayerSettingsSheet()
-            R.id.prayerAnalyticsLink ->
-                findNavController().navigate(R.id.action_settingsFragment_to_prayerAnalyticsFragment)
-            R.id.screenTimeAnalyticsLink ->
-                findNavController().navigate(R.id.action_settingsFragment_to_screenTimeAnalyticsFragment)
             R.id.locationSettings -> openLocationEditor()
             R.id.chipLocationDevice -> selectLocationDevice()
             R.id.chipLocationManual -> selectLocationManual()
@@ -501,7 +493,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             R.id.mindfulMorning2h -> updateMindfulMorningDuration(2)
             R.id.mindfulMorning3h -> updateMindfulMorningDuration(3)
             R.id.mindfulMorningWakeTime -> showMindfulMorningWakePicker()
-            R.id.mindfulMorningSeverity -> binding.mindfulMorningSeveritySelectLayout?.visibility = View.VISIBLE
+            R.id.mindfulMorningSeverity -> showMindfulMorningStrictnessDialog()
             R.id.mindfulMorningSeverityNormal -> updateMindfulMorningHard(false)
             R.id.mindfulMorningSeverityHard -> updateMindfulMorningHard(true)
             R.id.hourlyChimeOnOff -> toggleHourlyChime()
@@ -532,8 +524,9 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             R.id.dateTimeOn -> toggleDateTime(Constants.DateTime.ON)
             R.id.dateTimeOff -> toggleDateTime(Constants.DateTime.OFF)
             R.id.dateOnly -> toggleDateTime(Constants.DateTime.DATE_ONLY)
-            R.id.clockStyle -> binding.clockStyleSelectLayout?.visibility = View.VISIBLE
+            R.id.clockStyle -> showClockStylePickerDialog()
             R.id.clockStyleStandard -> selectClockStyle(Constants.ClockStyle.STANDARD)
+            R.id.clockStyleStacked -> selectClockStyle(Constants.ClockStyle.STACKED)
             R.id.clockStyleDayRing -> selectClockStyle(Constants.ClockStyle.DAY_RING)
             R.id.timeFormat -> binding.timeFormatSelectLayout?.visibility = View.VISIBLE
             R.id.timeFormat12h -> selectTimeFormat(use24h = false)
@@ -544,7 +537,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
                 val action = OnboardingAction.TAP_APPEARANCE
                 viewModel.reportOnboardingAction(action)
                 if (!isOnboardingDiscoveryStep(action)) {
-                    binding.appThemeSelectLayout.visibility = View.VISIBLE
+                    showThemePickerDialog()
                 }
             }
             R.id.themeLight -> updateTheme(AppCompatDelegate.MODE_NIGHT_NO)
@@ -559,7 +552,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
                     findNavController().navigate(R.id.action_settingsFragment_to_languageFragment)
                 }
             }
-            R.id.textSizeValue -> binding.textSizesLayout.visibility = View.VISIBLE
+            R.id.textSizeValue -> showTextSizePickerDialog()
             R.id.actionAccessibility -> openAccessibilityService()
             R.id.closeAccessibility -> {
                 pendingFocusModeDuration = null
@@ -580,19 +573,19 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             R.id.maxApps8 -> updateHomeAppsNum(8)
 
             R.id.textSizeSmall -> {
-                pendingTextSizeScale = 0.9f
-                applyTextSizeScale()
-            }
-            R.id.textSizeMedium -> {
                 pendingTextSizeScale = 1.0f
                 applyTextSizeScale()
             }
+            R.id.textSizeMedium -> {
+                pendingTextSizeScale = 1.15f
+                applyTextSizeScale()
+            }
             R.id.textSizeLarge -> {
-                pendingTextSizeScale = 1.1f
+                pendingTextSizeScale = 1.28f
                 applyTextSizeScale()
             }
             R.id.textSizeXLarge -> {
-                pendingTextSizeScale = 1.25f
+                pendingTextSizeScale = 1.42f
                 applyTextSizeScale()
             }
 
@@ -662,6 +655,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         binding.alignmentRight.setOnClickListener(this)
         binding.alignmentBottom?.setOnClickListener(this)
         binding.homeAppIcons?.setOnClickListener(this)
+        binding.monochromeIconsOnOff?.setOnClickListener(this)
         binding.todoOnOff?.setOnClickListener(this)
         binding.goPremium.setOnClickListener(this)
         binding.weatherSettings?.setOnClickListener(this)
@@ -683,8 +677,6 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         binding.prayerManage?.setOnClickListener(this)
         binding.prayerManageRow?.setOnClickListener(this)
         binding.prayerSettingsToggle?.setOnClickListener(this)
-        binding.prayerAnalyticsLink?.setOnClickListener(this)
-        binding.screenTimeAnalyticsLink?.setOnClickListener(this)
         binding.locationSettings?.setOnClickListener(this)
         binding.chipLocationDevice?.setOnClickListener(this)
         binding.chipLocationManual?.setOnClickListener(this)
@@ -701,6 +693,39 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         binding.focusModeNotificationsLock.setOnClickListener(this)
         binding.focusModeHideStatusBar.setOnClickListener(this)
         binding.focusCustomClose.setOnClickListener(this)
+        binding.appLimitsRow?.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            SettingsDialogsHelper.showAppLimitsManager(
+                context = requireContext(),
+                prefs = prefs,
+                cooldownManager = viewModel.cooldownManager,
+                onChanged = { populateAppLimitsSummary() },
+            )
+        }
+        binding.accountProRow?.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            showUpgradeDialog()
+        }
+        binding.dailyInspirationRow?.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            showDailyInspirationPickerDialog()
+        }
+        binding.appFontRow?.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            showFontPickerDialog()
+        }
+        binding.doubleTapFocusOnOff?.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            val enable = prefs.doubleTapAction != Constants.DoubleTapAction.FOCUS
+            if (enable && !PremiumAccess.hasPremiumAccess(prefs)) {
+                populateDoubleTapFocusSwitch()
+                showUpgradeDialog()
+                return@setOnClickListener
+            }
+            prefs.doubleTapAction = if (enable) Constants.DoubleTapAction.FOCUS else Constants.DoubleTapAction.OFF
+            populateDoubleTapFocusSwitch()
+            sectionsController?.refreshSummaries()
+        }
         binding.hourlyChimeOnOff?.setOnClickListener(this)
         binding.hourlyChimeInfo?.setOnClickListener(this)
         binding.hourlyChimeStartHour?.setOnClickListener(this)
@@ -722,6 +747,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         binding.dateOnly.setOnClickListener(this)
         binding.clockStyle.setOnClickListener(this)
         binding.clockStyleStandard?.setOnClickListener(this)
+        binding.clockStyleStacked?.setOnClickListener(this)
         binding.clockStyleDayRing?.setOnClickListener(this)
         binding.timeFormat?.setOnClickListener(this)
         binding.timeFormat12h?.setOnClickListener(this)
@@ -793,6 +819,9 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         viewModel.updateSwipeApps.observe(viewLifecycleOwner) {
             populateSwipeApps()
         }
+        viewModel.premiumStatusChanged.observe(viewLifecycleOwner) {
+            onPremiumStatusChanged()
+        }
         if (showWelcomeDialog) {
             view?.post {
                 if (isAdded) {
@@ -843,6 +872,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             clearOnboardingHighlight()
             return
         }
+        sectionsController?.expandContaining(leaf)
         updateOnboardingScrollPadding(true)
         binding.scrollView.post {
             if (!isAdded || _binding == null) return@post
@@ -895,7 +925,9 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
     }
 
     private fun initSectionsController() {
-        val controller = SettingsSectionsController(binding.scrollLayout, prefs)
+        val controller = SettingsSectionsController(binding.scrollLayout, prefs) { key ->
+            buildSectionHubMeta(key)
+        }
         controller.attach()
         controller.onEditModeChanged = {
             updateEditSectionsIcon()
@@ -903,10 +935,290 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
                 if (it) R.string.settings_edit_layout_on else R.string.settings_edit_layout_off
             )
         }
+        controller.onSpokeChanged = { activeSpoke ->
+            _binding?.settingsSearchContainer?.visibility = if (activeSpoke == null) View.VISIBLE else View.GONE
+            if (activeSpoke != null) {
+                _binding?.etSettingsSearch?.hideKeyboard()
+            }
+        }
         binding.scrollLayout.onDragScrollBy = { dy -> binding.scrollView.scrollBy(0, dy) }
         sectionsController = controller
         updateEditSectionsIcon()
         binding.sukunSettingsLogo?.clipToOutline = true
+        initSettingsSearch()
+    }
+
+    private data class SettingsSearchItem(
+        val title: String,
+        val sectionLabel: String,
+        val sectionKey: String,
+        val targetViewId: Int,
+        val keywords: String,
+    )
+
+    private fun initSettingsSearch() {
+        val input = _binding?.etSettingsSearch ?: return
+        val clearBtn = _binding?.btnClearSettingsSearch ?: return
+        val resultsContainer = _binding?.settingsSearchResults ?: return
+
+        val catalog = listOf(
+            SettingsSearchItem("Home apps count", "Home Screen", "home", R.id.homeAppsNum, "home apps number slots count"),
+            SettingsSearchItem("Clock & Day Ring style", "Home Screen", "home", R.id.clockStyle, "clock ring date time standard"),
+            SettingsSearchItem("Prayer times & Azan", "Home Screen", "home", R.id.prayerSettings, "prayer salah namaz azan fajr maghrib"),
+            SettingsSearchItem("Prayer analytics", "Home Screen", "home", R.id.prayerManageRow, "prayer analytics streak history"),
+            SettingsSearchItem("Qibla compass & calculation method", "Home Screen", "home", R.id.prayerManageRow, "qibla compass direction kaaba makkah hanafi shafi madhab mwl isna karachi umm al qura"),
+            SettingsSearchItem("Prayer check-in dots", "Home Screen", "home", R.id.prayerManageRow, "prayer check in dots missed tick whisper fajr dhuhr asr maghrib isha home"),
+            SettingsSearchItem("Weather on Home", "Home Screen", "home", R.id.weatherSettings, "weather temperature forecast city"),
+            SettingsSearchItem("Daily quote / Qur'an verse", "Home Screen", "home", R.id.dailyInspirationRow, "daily quote quran verse ayah inspiration reflection home"),
+            SettingsSearchItem("Focus Mode", "Focus & Wellbeing", "focus", R.id.focusMode, "focus mode block lock deep work timer"),
+            SettingsSearchItem("Lock notifications in Focus", "Focus & Wellbeing", "focus", R.id.focusModeNotificationsLock, "focus notifications shade lock"),
+            SettingsSearchItem("Hide status bar in Focus", "Focus & Wellbeing", "focus", R.id.focusModeHideStatusBar, "focus status bar hide"),
+            SettingsSearchItem("Mindful Morning", "Focus & Wellbeing", "focus", R.id.mindfulMorningOnOff, "mindful morning social media wake soft hard strictness"),
+            SettingsSearchItem("Hourly Chime", "Focus & Wellbeing", "focus", R.id.hourlyChimeLayout, "hourly chime bell sound vibration window time"),
+            SettingsSearchItem("Screen Time & Analytics", "Focus & Wellbeing", "focus", R.id.screenTimeLayout, "screen time usage digital wellbeing analytics"),
+            SettingsSearchItem("App limits", "Focus & Wellbeing", "focus", R.id.appLimitsRow, "app limits cooldown cap daily opens timer"),
+            SettingsSearchItem("Theme (Dark / Light / Ambient)", "Appearance", "appearance", R.id.appThemeText, "theme dark light ambient auto brightness"),
+            SettingsSearchItem("Font", "Appearance", "appearance", R.id.appFontRow, "font typeface inter outfit jakarta lora serif typography"),
+            SettingsSearchItem("Text size", "Appearance", "appearance", R.id.textSizeValue, "text size font scale small medium large"),
+            SettingsSearchItem("Calm Monochrome icons", "Appearance", "appearance", R.id.monochromeIconsOnOff, "monochrome grayscale calm icons drawer"),
+            SettingsSearchItem("Daily Wallpaper", "Appearance", "appearance", R.id.dailyWallpaper, "wallpaper background daily"),
+            SettingsSearchItem("Status bar", "Appearance", "appearance", R.id.statusBar, "status bar battery clock top"),
+            SettingsSearchItem("Language", "Appearance", "appearance", R.id.appLanguageText, "language locale arabic urdu english"),
+            SettingsSearchItem("Swipe left app", "Gestures", "gestures", R.id.swipeLeftApp, "swipe left camera shortcut gesture"),
+            SettingsSearchItem("Swipe right app", "Gestures", "gestures", R.id.swipeRightApp, "swipe right dialer phone shortcut gesture"),
+            SettingsSearchItem("Swipe down action", "Gestures", "gestures", R.id.swipeDownAction, "swipe down notifications search gesture"),
+            SettingsSearchItem("Double tap for Focus Mode", "Gestures", "gestures", R.id.doubleTapFocusRow, "double tap focus mode shortcut gesture main screen"),
+            SettingsSearchItem("Google Sign-in", "Account", "account", R.id.accountAction, "google sign in account login"),
+            SettingsSearchItem("Backup & Restore", "Account", "account", R.id.backupRow, "backup restore export import drive cloud"),
+            SettingsSearchItem("Sukun Pro & Trial", "Account", "account", R.id.accountProRow, "pro premium trial upgrade features benefits"),
+            SettingsSearchItem("Default launcher", "Account", "account", R.id.defaultLauncherRow, "default launcher home app turn off"),
+            SettingsSearchItem("Start app tour", "Account", "account", R.id.startTour, "app tour onboarding walkthrough help"),
+        )
+
+        fun renderResults(rawQuery: String) {
+            val q = rawQuery.trim().lowercase()
+            clearBtn.visibility = if (q.isNotEmpty()) View.VISIBLE else View.GONE
+            resultsContainer.removeAllViews()
+            if (q.isEmpty()) {
+                resultsContainer.visibility = View.GONE
+                return
+            }
+            val matches = catalog.filter {
+                it.title.lowercase().contains(q) ||
+                    it.sectionLabel.lowercase().contains(q) ||
+                    it.keywords.contains(q)
+            }.take(6)
+
+            val ctx = context ?: return
+            val d = resources.displayMetrics.density
+            resultsContainer.visibility = View.VISIBLE
+
+            if (matches.isEmpty()) {
+                val empty = TextView(ctx).apply {
+                    text = "No matching settings"
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextColor(ctx.getColorFromAttr(R.attr.primaryColorTrans50))
+                    setPadding((8 * d).toInt(), (10 * d).toInt(), (8 * d).toInt(), (6 * d).toInt())
+                }
+                resultsContainer.addView(empty)
+                return
+            }
+
+            matches.forEach { item ->
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setBackgroundResource(R.drawable.bg_dialog_option_row)
+                    setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        bottomMargin = (6 * d).toInt()
+                    }
+                    setOnClickListener { v ->
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        input.setText("")
+                        input.hideKeyboard()
+                        sectionsController?.openSectionAndScrollTo(item.sectionKey, item.targetViewId)
+                    }
+                }
+                val col = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val titleTv = TextView(ctx).apply {
+                    text = item.title
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextColor(ctx.getColorFromAttr(R.attr.primaryColor))
+                }
+                val subTv = TextView(ctx).apply {
+                    text = item.sectionLabel
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTextColor(ctx.getColorFromAttr(R.attr.primaryColorTrans50))
+                }
+                val arrow = TextView(ctx).apply {
+                    text = "›"
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+                    setTextColor(ctx.getColorFromAttr(R.attr.primaryColorTrans80))
+                }
+                col.addView(titleTv)
+                col.addView(subTv)
+                row.addView(col)
+                row.addView(arrow)
+                resultsContainer.addView(row)
+            }
+        }
+
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                renderResults(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
+
+        clearBtn.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            input.setText("")
+            input.hideKeyboard()
+        }
+    }
+
+    private fun buildSectionHubMeta(key: String): SettingsSectionsController.HubMeta {
+        if (!isAdded) return SettingsSectionsController.HubMeta(R.drawable.ic_settings, "")
+        return when (key) {
+            "home" -> SettingsSectionsController.HubMeta(
+                iconRes = R.drawable.ic_nav_home,
+                contents = "Home apps, Clock styles, Prayer, Weather, Daily quote / verse & Alignment",
+                statusBadge = "${prefs.homeAppsNum} apps",
+            )
+            "focus" -> {
+                val badge = when {
+                    prefs.isFocusModeActive() -> "Focus on"
+                    prefs.mindfulMorningEnabled -> "Morning on"
+                    prefs.hourlyChimeEnabled -> "Chime on"
+                    else -> "Off"
+                }
+                SettingsSectionsController.HubMeta(
+                    iconRes = R.drawable.ic_focus,
+                    contents = "Focus Mode, Mindful Morning, Hourly Chime, Screen Time & App limits",
+                    statusBadge = badge,
+                )
+            }
+            "appearance" -> {
+                val themeLabel = when (prefs.appTheme) {
+                    AppCompatDelegate.MODE_NIGHT_NO -> getString(R.string.light)
+                    Constants.THEME_MODE_AMBIENT_LIGHT -> getString(R.string.theme_mode_ambient)
+                    else -> getString(R.string.dark)
+                }
+                SettingsSectionsController.HubMeta(
+                    iconRes = R.drawable.ic_nav_appearance,
+                    contents = "Theme, Font, Text size, Calm icons, Wallpaper, Status bar & Language",
+                    statusBadge = themeLabel,
+                )
+            }
+            "gestures" -> {
+                val down = if (prefs.swipeDownAction == Constants.SwipeDownAction.SEARCH) "Search" else "Notifs"
+                val badge = if (prefs.doubleTapAction == Constants.DoubleTapAction.FOCUS) "Double-tap: Focus" else "Down: $down"
+                SettingsSectionsController.HubMeta(
+                    iconRes = R.drawable.ic_nav_gestures,
+                    contents = "Swipe shortcuts, Double tap for Focus Mode, Auto-keyboard & Drawer",
+                    statusBadge = badge,
+                )
+            }
+            "account" -> {
+                val badge = when {
+                    prefs.isProUser -> "Pro"
+                    PremiumAccess.isTrialActive(prefs) -> "${PremiumAccess.trialDaysRemaining(prefs)}d trial"
+                    prefs.isSignedIn -> "Signed in"
+                    else -> "Sign in"
+                }
+                SettingsSectionsController.HubMeta(
+                    iconRes = R.drawable.ic_nav_account,
+                    contents = "Google Sign-in, Backup, Sukun Pro, Default launcher & App tour",
+                    statusBadge = badge,
+                )
+            }
+            else -> SettingsSectionsController.HubMeta(R.drawable.ic_settings, "")
+        }
+    }
+
+    private fun showThemePickerDialog() {
+        val ctx = context ?: return
+        val dialogView = LayoutInflater.from(ctx).inflate(R.layout.dialog_theme_picker, null)
+        val dialog = AlertDialog.Builder(ctx).setView(dialogView).create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val current = prefs.appTheme
+        dialogView.findViewById<View>(R.id.themeCheckDark).visibility =
+            if (current == AppCompatDelegate.MODE_NIGHT_YES ||
+                (current != AppCompatDelegate.MODE_NIGHT_NO && current != Constants.THEME_MODE_AMBIENT_LIGHT)
+            ) View.VISIBLE else View.INVISIBLE
+        dialogView.findViewById<View>(R.id.themeCheckLight).visibility =
+            if (current == AppCompatDelegate.MODE_NIGHT_NO) View.VISIBLE else View.INVISIBLE
+        dialogView.findViewById<View>(R.id.themeCheckAmbient).visibility =
+            if (current == Constants.THEME_MODE_AMBIENT_LIGHT) View.VISIBLE else View.INVISIBLE
+
+        dialogView.findViewById<View>(R.id.themeCardDark).setOnClickListener {
+            dialog.dismiss()
+            updateTheme(AppCompatDelegate.MODE_NIGHT_YES)
+        }
+        dialogView.findViewById<View>(R.id.themeCardLight).setOnClickListener {
+            dialog.dismiss()
+            updateTheme(AppCompatDelegate.MODE_NIGHT_NO)
+        }
+        dialogView.findViewById<View>(R.id.themeCardAmbient).setOnClickListener {
+            dialog.dismiss()
+            updateTheme(Constants.THEME_MODE_AMBIENT_LIGHT)
+        }
+        dialogView.findViewById<View>(R.id.btnThemeCancel).setOnClickListener { dialog.dismiss() }
+        dialog.show()
+    }
+
+    private fun showTextSizePickerDialog() {
+        val ctx = context ?: return
+        val dialogView = LayoutInflater.from(ctx).inflate(R.layout.dialog_text_size_picker, null)
+        val dialog = AlertDialog.Builder(ctx).setView(dialogView).create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val previewTitle = dialogView.findViewById<TextView>(R.id.tvTextSizePreviewTitle)
+        val previewSub = dialogView.findViewById<TextView>(R.id.tvTextSizePreviewSub)
+        val pills = listOf(
+            1.0f to dialogView.findViewById<TextView>(R.id.pillTextSmall),
+            1.15f to dialogView.findViewById<TextView>(R.id.pillTextMedium),
+            1.28f to dialogView.findViewById<TextView>(R.id.pillTextLarge),
+            1.42f to dialogView.findViewById<TextView>(R.id.pillTextXLarge),
+        )
+        val primaryColor = ctx.getColorFromAttr(R.attr.primaryColor)
+        val inverseColor = ctx.getColorFromAttr(R.attr.primaryInverseColor)
+        var chosenScale = prefs.textSizeScale
+
+        fun renderSelection() {
+            previewTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20f * chosenScale)
+            previewSub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f * chosenScale)
+            pills.forEach { (scale, tv) ->
+                val selected = kotlin.math.abs(scale - chosenScale) < 0.04f
+                tv.setBackgroundResource(if (selected) R.drawable.bg_chip_selected else R.drawable.bg_chip_unselected)
+                tv.setTextColor(if (selected) inverseColor else primaryColor)
+            }
+        }
+        renderSelection()
+
+        pills.forEach { (scale, tv) ->
+            tv.setOnClickListener { v ->
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                chosenScale = scale
+                renderSelection()
+            }
+        }
+        dialogView.findViewById<View>(R.id.btnTextSizeCancel).setOnClickListener { dialog.dismiss() }
+        dialogView.findViewById<View>(R.id.btnTextSizeApply).setOnClickListener {
+            dialog.dismiss()
+            pendingTextSizeScale = chosenScale
+            applyTextSizeScale()
+        }
+        dialog.show()
     }
 
     private fun toggleSectionsEditMode() {
@@ -925,23 +1237,49 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         }
     }
 
-    private fun updateOnboardingScrollPadding(active: Boolean) {
-        if (scrollLayoutBaseBottomPadding == 0) {
-            scrollLayoutBaseBottomPadding = binding.scrollLayout.paddingBottom
+    private fun setupSettingsInsets() {
+        scrollLayoutBaseLeftPadding = binding.scrollLayout.paddingLeft
+        scrollLayoutBaseTopPadding = binding.scrollLayout.paddingTop
+        scrollLayoutBaseRightPadding = binding.scrollLayout.paddingRight
+        scrollLayoutBaseBottomPadding = binding.scrollLayout.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(binding.scrollView) { _, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            systemLeftInset = bars.left
+            systemTopInset = bars.top
+            systemRightInset = bars.right
+            systemBottomInset = bars.bottom
+            applyScrollLayoutPadding()
+            insets
         }
+        ViewCompat.requestApplyInsets(binding.scrollView)
+    }
+
+    private fun applyScrollLayoutPadding() {
+        val layout = _binding?.scrollLayout ?: return
+        val left = scrollLayoutBaseLeftPadding + systemLeftInset
+        val top = scrollLayoutBaseTopPadding + systemTopInset
+        val right = scrollLayoutBaseRightPadding + systemRightInset
+        val bottom = scrollLayoutBaseBottomPadding + systemBottomInset + onboardingExtraBottomPadding
+        if (layout.paddingLeft != left ||
+            layout.paddingTop != top ||
+            layout.paddingRight != right ||
+            layout.paddingBottom != bottom
+        ) {
+            layout.setPadding(left, top, right, bottom)
+        }
+    }
+
+    private fun updateOnboardingScrollPadding(active: Boolean) {
         val card = (activity as? MainActivity)?.onboardingCardHeight() ?: 0
         val screen = resources.displayMetrics.heightPixels
-        val extra = if (active) {
+        onboardingExtraBottomPadding = if (active) {
             maxOf(card + 32.dpToPx(), (screen * 0.46f).toInt())
         } else {
             0
         }
-        binding.scrollLayout.setPadding(
-            binding.scrollLayout.paddingLeft,
-            binding.scrollLayout.paddingTop,
-            binding.scrollLayout.paddingRight,
-            scrollLayoutBaseBottomPadding + extra,
-        )
+        applyScrollLayoutPadding()
     }
 
     private fun scrollRowAboveTourCard(row: View) {
@@ -1002,6 +1340,16 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
 
     private fun populateHomeAppIcons() {
         binding.homeAppIcons?.setOnOff(prefs.showHomeAppIcons)
+    }
+
+    private fun toggleMonochromeIcons() {
+        prefs.monochromeIcons = !prefs.monochromeIcons
+        populateMonochromeIcons()
+        viewModel.refreshHome(false)
+    }
+
+    private fun populateMonochromeIcons() {
+        binding.monochromeIconsOnOff?.setOnOff(prefs.monochromeIcons)
     }
 
     private fun toggleTodo() {
@@ -1075,35 +1423,41 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             showSignInFeedback(getString(R.string.sign_in_not_configured), isError = true)
             return
         }
+        val hostActivity = requireActivity()
+        val appContext = hostActivity.applicationContext
         binding.accountAction?.isEnabled = false
-        requireActivity().showToast(getString(R.string.sign_in_opening), Toast.LENGTH_SHORT)
+        hostActivity.showToast(appContext.getString(R.string.sign_in_opening), Toast.LENGTH_SHORT)
         viewModel.isAuthFlowActive = true
-        requireActivity().lifecycleScope.launch {
+        hostActivity.lifecycleScope.launch {
             try {
                 val result = kotlinx.coroutines.withTimeout(180_000L) {
-                    googleAuthHelper.signIn(requireActivity())
+                    googleAuthHelper.signIn(hostActivity)
                 }
+                if (!isAdded || _binding == null) return@launch
                 handleSignInResult(result)
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 android.util.Log.e(GoogleAuthHelper.TAG, "Settings sign-in timed out", e)
-                showSignInFeedback(getString(R.string.sign_in_timed_out), isError = true)
+                if (!isAdded || _binding == null) return@launch
+                showSignInFeedback(appContext.getString(R.string.sign_in_timed_out), isError = true)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 android.util.Log.e(
                     GoogleAuthHelper.TAG,
                     "Settings coroutine cancelled: ${e.javaClass.name} ${e.message}",
                     e
                 )
-                showSignInFeedback(getString(R.string.sign_in_cancelled), isError = false)
+                if (!isAdded || _binding == null) return@launch
+                showSignInFeedback(appContext.getString(R.string.sign_in_cancelled), isError = false)
             } catch (e: Exception) {
                 android.util.Log.e(
                     GoogleAuthHelper.TAG,
                     "Settings unexpected error: ${e.javaClass.name} ${e.message}",
                     e
                 )
-                showSignInFeedback(getString(R.string.sign_in_failed), isError = true)
+                if (!isAdded || _binding == null) return@launch
+                showSignInFeedback(appContext.getString(R.string.sign_in_failed), isError = true)
             } finally {
                 viewModel.isAuthFlowActive = false
-                if (isAdded) {
+                if (isAdded && _binding != null) {
                     binding.accountAction?.isEnabled = true
                 }
             }
@@ -1114,13 +1468,16 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         when (result) {
             is GoogleAuthHelper.SignInResult.Success -> {
                 android.util.Log.i(GoogleAuthHelper.TAG, "Settings result=Success email=${result.account.email}")
-                if (!isAdded) return
+                if (!isAdded || _binding == null) return
                 val account = result.account
+                val appContext = requireContext().applicationContext
+                val hostActivity = requireActivity()
                 viewLifecycleOwner.lifecycleScope.launch {
                     prefs.saveAccount(account.id, account.name, account.email, account.photoUrl)
                     val syncResult = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        AccountSyncManager.onSignInSuccess(requireContext(), requireActivity())
+                        AccountSyncManager.onSignInSuccess(appContext, hostActivity)
                     }
+                    if (!isAdded || _binding == null) return@launch
                     populateAccount()
                     when (syncResult) {
                         is AccountSyncManager.SyncResult.Success -> {
@@ -1132,15 +1489,18 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
                             requireActivity().showToast(msg, Toast.LENGTH_LONG)
                         }
                         is AccountSyncManager.SyncResult.NeedsRestoreConfirm -> {
-                            (requireActivity() as? MainActivity)?.promptDriveRestoreIfNeeded(
+                            (activity as? MainActivity)?.promptDriveRestoreIfNeeded(
                                 syncResult.remote,
                                 onKeepLocal = {
+                                    if (!isAdded) return@promptDriveRestoreIfNeeded
+                                    val keepAppContext = requireContext().applicationContext
+                                    val keepHostActivity = requireActivity()
                                     viewLifecycleOwner.lifecycleScope.launch {
                                         withContext(kotlinx.coroutines.Dispatchers.IO) {
                                             AccountSyncManager.keepLocalAndPushToDrive(
-                                                requireContext(),
+                                                keepAppContext,
                                                 syncResult.remote.updatedAt,
-                                                requireActivity(),
+                                                keepHostActivity,
                                             )
                                         }
                                     }
@@ -1158,17 +1518,19 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             }
             is GoogleAuthHelper.SignInResult.Cancelled -> {
                 android.util.Log.w(GoogleAuthHelper.TAG, "Settings result=Cancelled")
+                if (!isAdded || _binding == null) return
                 showSignInFeedback(getString(R.string.sign_in_cancelled), isError = false)
             }
             is GoogleAuthHelper.SignInResult.Error -> {
                 android.util.Log.e(GoogleAuthHelper.TAG, "Settings result=Error ${result.message}")
+                if (!isAdded || _binding == null) return
                 showSignInFeedback(result.message, isError = true)
             }
         }
     }
 
     private fun showSignInFeedback(message: String, isError: Boolean) {
-        if (!isAdded) return
+        if (!isAdded || _binding == null) return
         requireActivity().showToast(message, Toast.LENGTH_LONG)
         if (isError) {
             AlertDialog.Builder(requireContext())
@@ -1194,6 +1556,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             AccountSyncManager.signOut()
             prefs.clearAccount()
             prefs.syncDeclinedRemoteUpdatedAt = 0L
+            if (!isAdded || _binding == null) return@launch
             populateAccount()
             requireContext().showToast(R.string.signed_out)
         }
@@ -1209,26 +1572,37 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
     }
 
     private fun deleteAccount() {
+        deleteProgressDialog?.dismiss()
         val progressDialog = AlertDialog.Builder(requireContext())
             .setMessage(R.string.delete_account_progress)
             .setCancelable(false)
             .show()
+        deleteProgressDialog = progressDialog
 
+        val appContext = requireContext().applicationContext
+        val hostActivity = requireActivity()
         viewLifecycleOwner.lifecycleScope.launch {
-            val success = withContext(Dispatchers.IO) {
-                AccountSyncManager.deleteCloudData(requireContext(), requireActivity())
-            }
-            googleAuthHelper.signOut()
-            AccountSyncManager.signOut()
-            prefs.clearAccount()
-            prefs.syncPayloadUpdatedAt = 0L
-            prefs.syncLastUploadAt = 0L
-            progressDialog.dismiss()
-            populateAccount()
-            if (success) {
-                requireContext().showToast(R.string.delete_account_success)
-            } else {
-                requireContext().showToast(R.string.delete_account_failed)
+            try {
+                val success = withContext(Dispatchers.IO) {
+                    AccountSyncManager.deleteCloudData(appContext, hostActivity)
+                }
+                googleAuthHelper.signOut()
+                AccountSyncManager.signOut()
+                prefs.clearAccount()
+                prefs.syncPayloadUpdatedAt = 0L
+                prefs.syncLastUploadAt = 0L
+                if (!isAdded || _binding == null) return@launch
+                populateAccount()
+                if (success) {
+                    requireContext().showToast(R.string.delete_account_success)
+                } else {
+                    requireContext().showToast(R.string.delete_account_failed)
+                }
+            } finally {
+                progressDialog.dismiss()
+                if (deleteProgressDialog === progressDialog) {
+                    deleteProgressDialog = null
+                }
             }
         }
     }
@@ -1241,7 +1615,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
     }
 
     private fun populatePremiumStatus() {
-        binding.premiumRow.isVisible = !prefs.isProUser
+        binding.premiumRow.isVisible = false
         if (prefs.isProUser) return
         binding.goPremium.setTextColor(requireContext().getColorFromAttr(R.attr.primaryColor))
         binding.goPremium.text = getString(R.string.upgrade_to_premium)
@@ -1290,6 +1664,117 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         }
         populateFocusOnOff()
         populateFocusModeHideStatusBar()
+        populateAppLimitsSummary()
+        populateFocusStatsSummary()
+        populateAccountProSummary()
+        populateDailyInspirationSetting()
+        populateAppFont()
+    }
+
+    private fun populateAppFont() {
+        binding.appFontValue?.text = when (prefs.appFont) {
+            "outfit" -> "Outfit"
+            "jakarta" -> "Plus Jakarta Sans"
+            "lora" -> "Lora (Serif)"
+            "system" -> "System Default"
+            else -> "Inter"
+        }
+    }
+
+    private fun showFontPickerDialog() {
+        val ctx = context ?: return
+        val current = prefs.appFont
+        val options = listOf(
+            "inter" to "Inter",
+            "outfit" to "Outfit",
+            "jakarta" to "Plus Jakarta Sans",
+            "lora" to "Lora (Serif)",
+            "system" to "System Default",
+        )
+        val labels = options.map { (key, title) ->
+            if (key == current) "✓  $title" else title
+        }.toTypedArray()
+
+        AlertDialog.Builder(ctx)
+            .setTitle("Font")
+            .setItems(labels) { _, which ->
+                val chosen = options[which].first
+                if (chosen == current) return@setItems
+                view?.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                prefs.appFont = chosen
+                populateAppFont()
+                (activity as? MainActivity)?.safeRecreate()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun populateDailyInspirationSetting() {
+        binding.dailyInspirationValue?.text = when (prefs.dailyInspirationMode) {
+            sukun.minimalist.app.launcher.com.data.DailyInspirationProvider.MODE_QURAN -> "Qur'an verse"
+            sukun.minimalist.app.launcher.com.data.DailyInspirationProvider.MODE_QUOTE -> "Quote"
+            sukun.minimalist.app.launcher.com.data.DailyInspirationProvider.MODE_BOTH -> "Both"
+            else -> getString(R.string.off)
+        }
+    }
+
+    private fun showDailyInspirationPickerDialog() {
+        val ctx = context ?: return
+        val current = prefs.dailyInspirationMode
+        val options = listOf(
+            sukun.minimalist.app.launcher.com.data.DailyInspirationProvider.MODE_OFF to getString(R.string.off),
+            sukun.minimalist.app.launcher.com.data.DailyInspirationProvider.MODE_QURAN to "Qur'an verse",
+            sukun.minimalist.app.launcher.com.data.DailyInspirationProvider.MODE_QUOTE to "Mindful quote",
+            sukun.minimalist.app.launcher.com.data.DailyInspirationProvider.MODE_BOTH to "Both",
+        )
+        val labels = options.map { (key, title) ->
+            if (key == current) "✓  $title" else title
+        }.toTypedArray()
+
+        AlertDialog.Builder(ctx)
+            .setTitle("Daily quote / Qur'an verse")
+            .setItems(labels) { _, which ->
+                view?.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                prefs.dailyInspirationMode = options[which].first
+                prefs.dailyInspirationShuffleOffset = 0
+                populateDailyInspirationSetting()
+                viewModel.refreshHome(false)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun populateAppLimitsSummary() {
+        val count = viewModel.cooldownManager.getConfiguredPackages().size
+        val cooled = viewModel.cooldownManager.getCooledOffPackages().size
+        binding.tvAppLimitsCount?.text = when {
+            count == 0 -> "None ›"
+            cooled > 0 -> "$count · $cooled cooling ›"
+            else -> "$count active ›"
+        }
+    }
+
+    private fun populateFocusStatsSummary() {
+        val minsToday = prefs.getFocusMinutesToday()
+        val streak = prefs.getFocusStreakDays()
+        val tv = binding.tvFocusStatsSummary ?: return
+        if (minsToday <= 0 && streak <= 0) {
+            tv.visibility = View.GONE
+            return
+        }
+        val parts = mutableListOf<String>()
+        if (minsToday > 0) parts.add("Focused today: ${minsToday}m")
+        if (streak > 0) parts.add("$streak-day streak")
+        tv.text = parts.joinToString(" · ")
+        tv.visibility = View.VISIBLE
+    }
+
+    private fun populateAccountProSummary() {
+        binding.tvAccountProBadge?.text = when {
+            prefs.isProUser -> "Pro Active ›"
+            PremiumAccess.isTrialActive(prefs) -> "${PremiumAccess.trialDaysRemaining(prefs)}d trial ›"
+            else -> "Upgrade ›"
+        }
     }
 
     private fun toggleFocusOnOff() {
@@ -1822,10 +2307,26 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
 
     private fun setupLocationAutocomplete() {
         val et = binding.etLocationSettings ?: return
-        et.setAdapter(locationAdapter)
+        val adapter = object : ArrayAdapter<String>(
+            requireContext(),
+            android.R.layout.simple_dropdown_item_1line,
+            locationSuggestions
+        ) {
+            override fun getFilter() = object : Filter() {
+                override fun performFiltering(constraint: CharSequence?) = FilterResults().apply {
+                    values = locationSuggestions
+                    count = locationSuggestions.size
+                }
+                override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
+                    notifyDataSetChanged()
+                }
+            }
+        }
+        locationAdapter = adapter
+        et.setAdapter(adapter)
         et.threshold = 1
         et.setOnItemClickListener { _, _, position, _ ->
-            val selected = locationAdapter.getItem(position).orEmpty()
+            val selected = locationAdapter?.getItem(position).orEmpty()
             if (selected.isNotBlank()) {
                 et.setText(selected, false)
                 et.setSelection(selected.length)
@@ -1841,9 +2342,10 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
                     if (!deviceLabel.isNullOrBlank()) add(deviceLabel)
                     addAll(getLocationSuggestions(query))
                 }.distinct()
+                if (!isAdded || _binding == null) return@launch
                 locationSuggestions.clear()
                 locationSuggestions.addAll(suggestions)
-                locationAdapter.notifyDataSetChanged()
+                locationAdapter?.notifyDataSetChanged()
                 if (et.hasFocus() && suggestions.isNotEmpty()) {
                     et.showDropDown()
                 }
@@ -1853,8 +2355,11 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
 
     private fun prefetchDeviceLocation() {
         if (cachedDeviceLocationLabel != null) return
+        val appContext = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
-            cachedDeviceLocationLabel = getCurrentDeviceLocationLabel(requireContext())
+            val label = getCurrentDeviceLocationLabel(appContext)
+            if (!isAdded) return@launch
+            cachedDeviceLocationLabel = label
         }
     }
 
@@ -1871,6 +2376,10 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
                 override fun onPrayerLocationNeeded() {
                     openLocationEditor()
                     selectLocationManual()
+                }
+
+                override fun onPrayerAnalyticsRequested() {
+                    findNavController().navigate(R.id.action_settingsFragment_to_prayerAnalyticsFragment)
                 }
             })
             sheet.show(childFragmentManager, PrayerSettingsSheet.TAG)
@@ -1900,8 +2409,12 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         binding.dateTimeOptionsLayout.isVisible = prefs.dateTimeVisibility != Constants.DateTime.OFF
         val clockStyle = PremiumAccess.effectiveClockStyle(prefs)
         binding.clockStyle.text = getString(
-            if (clockStyle == Constants.ClockStyle.DAY_RING) R.string.clock_style_day_ring
-            else R.string.clock_style_standard
+            when (clockStyle) {
+                Constants.ClockStyle.DAY_RING -> R.string.clock_style_day_ring
+                Constants.ClockStyle.STACKED -> R.string.clock_style_stacked
+                Constants.ClockStyle.ANALOG -> R.string.clock_style_analog
+                else -> R.string.clock_style_standard
+            }
         )
         binding.timeFormat?.text = getString(
             if (prefs.timeFormat24h) R.string.reminder_time_format_24h
@@ -1910,9 +2423,139 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         binding.timeFormatSelectLayout?.visibility = View.GONE
         binding.dayStartHour.text = formatHourLabel(prefs.dayStartHour)
         binding.dayEndHour.text = formatHourLabel(prefs.dayEndHour)
-        val showDayRingHours = prefs.dateTimeVisibility == Constants.DateTime.ON
-                && clockStyle == Constants.ClockStyle.DAY_RING
-        binding.dayHoursRow?.isVisible = showDayRingHours
+        // Day hours are configured inline when choosing Day Ring / Stacked clock style
+        binding.dayHoursRow?.isVisible = false
+    }
+
+    private fun showClockStylePickerDialog() {
+        val ctx = context ?: return
+        val current = PremiumAccess.effectiveClockStyle(prefs)
+        val hasPro = PremiumAccess.hasPremiumAccess(prefs)
+        val options = listOf(
+            Constants.ClockStyle.STANDARD to getString(R.string.clock_style_standard),
+            Constants.ClockStyle.STACKED to getString(R.string.clock_style_stacked),
+            Constants.ClockStyle.ANALOG to getString(R.string.clock_style_analog),
+            Constants.ClockStyle.DAY_RING to if (hasPro) getString(R.string.clock_style_day_ring) else "${getString(R.string.clock_style_day_ring)} (Pro)",
+        )
+        val labels = options.map { (key, title) ->
+            if (key == current) "✓  $title" else title
+        }.toTypedArray()
+
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.clock_style)
+            .setItems(labels) { _, which ->
+                view?.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                val chosen = options[which].first
+                selectClockStyle(chosen)
+                if (chosen == Constants.ClockStyle.DAY_RING && PremiumAccess.hasPremiumAccess(prefs)) {
+                    showDayHoursWindowDialog()
+                } else if (chosen == Constants.ClockStyle.STACKED) {
+                    showDayHoursWindowDialog()
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showDayHoursWindowDialog() {
+        val ctx = context ?: return
+        val dialogView = LayoutInflater.from(ctx).inflate(R.layout.dialog_chime_window_picker, null)
+        val dialog = AlertDialog.Builder(ctx).setView(dialogView).create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        var startHour = prefs.dayStartHour.coerceIn(0, 22)
+        var endHour = prefs.dayEndHour.coerceIn(startHour + 1, 23)
+
+        // Reuse the minimalist Chime hours layout with Day hours title & presets
+        ((dialogView as? android.view.ViewGroup)?.getChildAt(0) as? android.view.ViewGroup)
+            ?.getChildAt(0)
+            ?.let { headerRow ->
+                ((headerRow as? android.view.ViewGroup)?.getChildAt(0) as? TextView)?.text = "Day hours"
+            }
+
+        val summaryTv = dialogView.findViewById<TextView>(R.id.tvChimeWindowSummary)
+        val startTv = dialogView.findViewById<TextView>(R.id.tvChimeStartDisplay)
+        val endTv = dialogView.findViewById<TextView>(R.id.tvChimeEndDisplay)
+        val track = dialogView.findViewById<View>(R.id.chimeTimelineTrack)
+        val fill = dialogView.findViewById<View>(R.id.chimeTimelineFill)
+
+        val presetEarly = dialogView.findViewById<TextView>(R.id.presetChimeDaytime).apply { text = "5a–9p" }
+        val presetStandard = dialogView.findViewById<TextView>(R.id.presetChimeWork).apply { text = "6a–10p" }
+        val presetLate = dialogView.findViewById<TextView>(R.id.presetChimeAllDay).apply { text = "8a–11p" }
+        val presets = listOf(
+            Triple(5, 21, presetEarly),
+            Triple(6, 22, presetStandard),
+            Triple(8, 23, presetLate),
+        )
+        val primaryColor = ctx.getColorFromAttr(R.attr.primaryColor)
+        val inverseColor = ctx.getColorFromAttr(R.attr.primaryInverseColor)
+
+        fun updateTimeline() {
+            val w = track.width
+            if (w <= 0) return
+            val leftPx = ((startHour / 23f) * w).toInt()
+            val rightPx = ((endHour / 23f) * w).toInt().coerceAtLeast(leftPx + 12)
+            val lp = fill.layoutParams as android.widget.FrameLayout.LayoutParams
+            lp.marginStart = leftPx
+            lp.width = (rightPx - leftPx).coerceAtLeast(12)
+            fill.layoutParams = lp
+        }
+
+        fun render() {
+            startTv.text = formatHourLabel(startHour)
+            endTv.text = formatHourLabel(endHour)
+            summaryTv.text = "${(endHour - startHour).coerceAtLeast(1)} hrs"
+            presets.forEach { (s, e, tv) ->
+                val active = startHour == s && endHour == e
+                tv.setBackgroundResource(if (active) R.drawable.bg_chip_selected else R.drawable.bg_chip_unselected)
+                tv.setTextColor(if (active) inverseColor else primaryColor)
+            }
+            updateTimeline()
+        }
+
+        track.post { updateTimeline() }
+        render()
+
+        dialogView.findViewById<View>(R.id.btnChimeStartMinus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            if (startHour > 0) { startHour -= 1; render() }
+        }
+        dialogView.findViewById<View>(R.id.btnChimeStartPlus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            if (startHour < 22) {
+                startHour += 1
+                if (endHour <= startHour) endHour = (startHour + 1).coerceAtMost(23)
+                render()
+            }
+        }
+        dialogView.findViewById<View>(R.id.btnChimeEndMinus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            if (endHour > 1) {
+                endHour -= 1
+                if (startHour >= endHour) startHour = (endHour - 1).coerceAtLeast(0)
+                render()
+            }
+        }
+        dialogView.findViewById<View>(R.id.btnChimeEndPlus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            if (endHour < 23) { endHour += 1; render() }
+        }
+        presets.forEach { (s, e, tv) ->
+            tv.setOnClickListener { v ->
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                startHour = s; endHour = e; render()
+            }
+        }
+        dialogView.findViewById<View>(R.id.btnChimeWindowCancel).setOnClickListener { dialog.dismiss() }
+        dialogView.findViewById<View>(R.id.btnChimeWindowSave).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            prefs.dayStartHour = startHour
+            prefs.dayEndHour = endHour
+            populateDateTime()
+            viewModel.refreshHome(false)
+            dialog.dismiss()
+        }
+        dialog.show()
     }
 
     private fun selectClockStyle(selectedStyle: String) {
@@ -2063,7 +2706,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         prefs.dailyWallpaper = !prefs.dailyWallpaper
         populateWallpaperText()
         if (prefs.dailyWallpaper) {
-            viewModel.setWallpaperWorker()
+            viewModel.setWallpaperWorker(runImmediately = true, forceRefresh = true)
             showWallpaperToasts()
         } else viewModel.cancelWallpaperWorker()
     }
@@ -2108,7 +2751,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
     private var pendingTextSizeScale: Float = -1f
 
     private fun adjustTextSizePreview(delta: Float) {
-        val maxScale = if (isTablet(requireContext())) 2.0f else 1.25f
+        val maxScale = if (isTablet(requireContext())) 2.0f else 1.45f
         val current = if (pendingTextSizeScale > 0) pendingTextSizeScale else prefs.textSizeScale
         val newScale = Math.round((current + delta) * 10f) / 10f
         val clamped = newScale.coerceIn(0.5f, maxScale)
@@ -2135,9 +2778,9 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
 
     private fun getTextSizeLabel(scale: Float): String {
         return when {
-            scale <= 0.95f -> getString(R.string.small)
-            scale <= 1.05f -> getString(R.string.medium)
-            scale < 1.2f -> getString(R.string.large)
+            scale <= Constants.TEXT_SIZE_SMALL_MAX_SCALE -> getString(R.string.small)
+            scale <= Constants.TEXT_SIZE_MEDIUM_MAX_SCALE -> getString(R.string.medium)
+            scale <= 1.35f -> getString(R.string.large)
             else -> getString(R.string.xlarge)
         }
     }
@@ -2155,9 +2798,6 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         }
         prefs.appTheme = appTheme
         populateAppThemeText(appTheme)
-        if (prefs.dailyWallpaper) {
-            viewModel.setWallpaperWorker(forceRefresh = true)
-        }
         val nightMode = when (appTheme) {
             Constants.THEME_MODE_AMBIENT_LIGHT ->
                 AmbientThemeController.nightModeForDark(prefs.ambientThemeDark)
@@ -2192,10 +2832,10 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         val scale = prefs.textSizeScale
         val selectedColor = requireContext().getColorFromAttr(R.attr.primaryColor)
         val defaultColor = requireContext().getColorFromAttr(R.attr.primaryColorTrans50)
-        binding.textSizeSmall?.setTextColor(if (scale <= 0.95f) selectedColor else defaultColor)
-        binding.textSizeMedium?.setTextColor(if (scale > 0.95f && scale <= 1.05f) selectedColor else defaultColor)
-        binding.textSizeLarge?.setTextColor(if (scale > 1.05f && scale < 1.2f) selectedColor else defaultColor)
-        binding.textSizeXLarge?.setTextColor(if (scale >= 1.2f) selectedColor else defaultColor)
+        binding.textSizeSmall?.setTextColor(if (scale <= Constants.TEXT_SIZE_SMALL_MAX_SCALE) selectedColor else defaultColor)
+        binding.textSizeMedium?.setTextColor(if (scale > Constants.TEXT_SIZE_SMALL_MAX_SCALE && scale <= Constants.TEXT_SIZE_MEDIUM_MAX_SCALE) selectedColor else defaultColor)
+        binding.textSizeLarge?.setTextColor(if (scale > Constants.TEXT_SIZE_MEDIUM_MAX_SCALE && scale <= 1.35f) selectedColor else defaultColor)
+        binding.textSizeXLarge?.setTextColor(if (scale > 1.35f) selectedColor else defaultColor)
     }
 
     private fun getTextSizeLabelWithScale(scale: Float): String {
@@ -2265,6 +2905,11 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             Constants.SwipeDownAction.NOTIFICATIONS -> getString(R.string.notifications)
             else -> getString(R.string.search)
         }
+        populateDoubleTapFocusSwitch()
+    }
+
+    private fun populateDoubleTapFocusSwitch() {
+        binding.doubleTapFocusOnOff?.setOnOff(prefs.doubleTapAction == Constants.DoubleTapAction.FOCUS)
     }
 
     // private fun populateDoubleTapAction() {
@@ -2358,6 +3003,12 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
     }
 
     override fun onDestroyView() {
+        locationSuggestionJob?.cancel()
+        locationSuggestionJob = null
+        locationAdapter = null
+        deleteProgressDialog?.dismiss()
+        deleteProgressDialog = null
+        _binding?.scrollLayout?.onDragScrollBy = null
         clearOnboardingHighlight()
         sectionsController = null
         super.onDestroyView()
@@ -2473,6 +3124,36 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             if (prefs.mindfulMorningHard) R.string.mindful_morning_hard_premium
             else R.string.mindful_morning_normal
         )
+        binding.mindfulMorningSeverityHint?.text = if (prefs.mindfulMorningHard) {
+            "Blocks opening social apps until morning window ends"
+        } else {
+            "Dims & masks social apps as \"...\" (can still open)"
+        }
+    }
+
+    private fun showMindfulMorningStrictnessDialog() {
+        val ctx = context ?: return
+        val dialogView = LayoutInflater.from(ctx).inflate(R.layout.dialog_mindful_morning_strictness, null)
+        val dialog = AlertDialog.Builder(ctx).setView(dialogView).create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val softCheck = dialogView.findViewById<View>(R.id.optionSoftCheck)
+        val hardCheck = dialogView.findViewById<View>(R.id.optionHardCheck)
+        softCheck.isVisible = !prefs.mindfulMorningHard
+        hardCheck.isVisible = prefs.mindfulMorningHard
+
+        dialogView.findViewById<View>(R.id.optionSoftCard).setOnClickListener {
+            updateMindfulMorningHard(false)
+            dialog.dismiss()
+        }
+        dialogView.findViewById<View>(R.id.optionHardCard).setOnClickListener {
+            updateMindfulMorningHard(true)
+            dialog.dismiss()
+        }
+        dialogView.findViewById<View>(R.id.btnStrictnessCancel).setOnClickListener {
+            dialog.dismiss()
+        }
+        dialog.show()
     }
 
     private fun formatMindfulMorningWakeTime(): String {
@@ -2598,25 +3279,106 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         builder.show()
     }
 
-    private fun showHourPicker(isStart: Boolean) {
-        val current = if (isStart) prefs.hourlyChimeStartHour else prefs.hourlyChimeEndHour
-        val hours = (0..23).map { formatHourLabel(it) }.toTypedArray()
-        AlertDialog.Builder(requireContext())
-            .setTitle(if (isStart) R.string.hourly_chime_from else R.string.hourly_chime_to)
-            .setSingleChoiceItems(hours, current) { dialog, which ->
-                if (isStart) {
-                    prefs.hourlyChimeStartHour = which
-                    if (which >= prefs.hourlyChimeEndHour) prefs.hourlyChimeEndHour = (which + 1).coerceAtMost(23)
-                } else {
-                    prefs.hourlyChimeEndHour = which
-                    if (which <= prefs.hourlyChimeStartHour) prefs.hourlyChimeStartHour = (which - 1).coerceAtLeast(0)
-                }
-                HourlyChimeScheduler.scheduleNext(requireContext())
-                populateHourlyChime()
-                dialog.dismiss()
+    private fun showHourPicker(@Suppress("UNUSED_PARAMETER") isStart: Boolean) {
+        val ctx = context ?: return
+        val dialogView = LayoutInflater.from(ctx).inflate(R.layout.dialog_chime_window_picker, null)
+        val dialog = AlertDialog.Builder(ctx).setView(dialogView).create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        var startHour = prefs.hourlyChimeStartHour.coerceIn(0, 22)
+        var endHour = prefs.hourlyChimeEndHour.coerceIn(startHour + 1, 23)
+
+        val summaryTv = dialogView.findViewById<TextView>(R.id.tvChimeWindowSummary)
+        val startTv = dialogView.findViewById<TextView>(R.id.tvChimeStartDisplay)
+        val endTv = dialogView.findViewById<TextView>(R.id.tvChimeEndDisplay)
+        val track = dialogView.findViewById<View>(R.id.chimeTimelineTrack)
+        val fill = dialogView.findViewById<View>(R.id.chimeTimelineFill)
+
+        val presets = listOf(
+            Triple(8, 22, dialogView.findViewById<TextView>(R.id.presetChimeDaytime)),
+            Triple(9, 18, dialogView.findViewById<TextView>(R.id.presetChimeWork)),
+            Triple(0, 23, dialogView.findViewById<TextView>(R.id.presetChimeAllDay)),
+        )
+        val primaryColor = ctx.getColorFromAttr(R.attr.primaryColor)
+        val inverseColor = ctx.getColorFromAttr(R.attr.primaryInverseColor)
+
+        fun updateTimeline() {
+            val w = track.width
+            if (w <= 0) return
+            val leftPx = ((startHour / 23f) * w).toInt()
+            val rightPx = ((endHour / 23f) * w).toInt().coerceAtLeast(leftPx + 12)
+            val lp = fill.layoutParams as android.widget.FrameLayout.LayoutParams
+            lp.marginStart = leftPx
+            lp.width = (rightPx - leftPx).coerceAtLeast(12)
+            fill.layoutParams = lp
+        }
+
+        fun render() {
+            startTv.text = formatHourLabel(startHour)
+            endTv.text = formatHourLabel(endHour)
+            val span = (endHour - startHour).coerceAtLeast(1)
+            summaryTv.text = "$span hrs"
+            presets.forEach { (s, e, tv) ->
+                val active = startHour == s && endHour == e
+                tv.setBackgroundResource(if (active) R.drawable.bg_chip_selected else R.drawable.bg_chip_unselected)
+                tv.setTextColor(if (active) inverseColor else primaryColor)
             }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+            updateTimeline()
+        }
+
+        track.post { updateTimeline() }
+        render()
+
+        dialogView.findViewById<View>(R.id.btnChimeStartMinus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            if (startHour > 0) {
+                startHour -= 1
+                render()
+            }
+        }
+        dialogView.findViewById<View>(R.id.btnChimeStartPlus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            if (startHour < 22) {
+                startHour += 1
+                if (endHour <= startHour) endHour = (startHour + 1).coerceAtMost(23)
+                render()
+            }
+        }
+        dialogView.findViewById<View>(R.id.btnChimeEndMinus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            if (endHour > 1) {
+                endHour -= 1
+                if (startHour >= endHour) startHour = (endHour - 1).coerceAtLeast(0)
+                render()
+            }
+        }
+        dialogView.findViewById<View>(R.id.btnChimeEndPlus).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            if (endHour < 23) {
+                endHour += 1
+                render()
+            }
+        }
+
+        presets.forEach { (s, e, tv) ->
+            tv.setOnClickListener { v ->
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                startHour = s
+                endHour = e
+                render()
+            }
+        }
+
+        dialogView.findViewById<View>(R.id.btnChimeWindowCancel).setOnClickListener { dialog.dismiss() }
+        dialogView.findViewById<View>(R.id.btnChimeWindowSave).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            prefs.hourlyChimeStartHour = startHour
+            prefs.hourlyChimeEndHour = endHour
+            HourlyChimeScheduler.scheduleNext(ctx)
+            populateHourlyChime()
+            dialog.dismiss()
+        }
+        dialog.show()
     }
 
     private fun CompoundButton.setOnOff(checked: Boolean) {

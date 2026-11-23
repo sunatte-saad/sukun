@@ -7,9 +7,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -65,6 +67,17 @@ class RemindersFragment : Fragment() {
         binding.tvAddReminder.setOnClickListener { showReminderDialog(null) }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!::prefs.isInitialized || _binding == null) return
+        reminders.clear()
+        reminders.addAll(prefs.remindersJson.toReminderList())
+        reminders.filter { it.enabled }.forEach {
+            ReminderScheduler.schedule(requireContext(), it)
+        }
+        refreshList()
+    }
+
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null
@@ -85,10 +98,22 @@ class RemindersFragment : Fragment() {
             binding.tvEmpty.visibility = View.VISIBLE
         } else {
             binding.tvEmpty.visibility = View.GONE
-            reminders.forEach { reminder ->
+            val d = resources.displayMetrics.density
+            reminders.forEachIndexed { idx, reminder ->
                 val itemBinding = ItemReminderBinding.inflate(
                     layoutInflater, binding.remindersList, true
                 )
+                val bgRes = when {
+                    reminders.size == 1 -> R.drawable.bg_m3_group_single
+                    idx == 0 -> R.drawable.bg_m3_group_top
+                    idx == reminders.lastIndex -> R.drawable.bg_m3_group_bottom
+                    else -> R.drawable.bg_m3_group_middle
+                }
+                itemBinding.root.setBackgroundResource(bgRes)
+                (itemBinding.root.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                    lp.topMargin = if (idx == 0) 0 else (3 * d).toInt()
+                    itemBinding.root.layoutParams = lp
+                }
                 itemBinding.tvReminderTitle.text = reminder.title
                 itemBinding.tvReminderSchedule.text =
                     reminder.scheduleDescription(prefs.timeFormat24h)
@@ -105,7 +130,10 @@ class RemindersFragment : Fragment() {
                 }
                 itemBinding.root.setOnClickListener { showReminderDialog(reminder) }
                 itemBinding.ivReminderDelete.setOnClickListener { showDeleteConfirmation(reminder) }
-                itemBinding.tvReminderEnabled.setOnClickListener { toggleReminder(reminder) }
+                itemBinding.tvReminderEnabled.setOnClickListener { v ->
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    toggleReminder(reminder)
+                }
             }
         }
     }
@@ -214,8 +242,10 @@ class RemindersFragment : Fragment() {
         dialogBinding.typeOnceBtn.setOnClickListener { selectedType = Reminder.Type.ONCE; updateTypeUI() }
 
         dialogBinding.tvSelectedDate.setOnClickListener {
+            val minDateMillis = System.currentTimeMillis() - 1000
             val cal = Calendar.getInstance()
             if (selectedDateMillis > 0L) cal.timeInMillis = selectedDateMillis
+            if (cal.timeInMillis < minDateMillis) cal.timeInMillis = minDateMillis
             DatePickerDialog(
                 requireContext(),
                 { _, y, m, d ->
@@ -233,7 +263,7 @@ class RemindersFragment : Fragment() {
                 },
                 cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)
             ).apply {
-                datePicker.minDate = System.currentTimeMillis() - 1000
+                datePicker.minDate = minDateMillis
             }.show()
         }
 
@@ -307,7 +337,12 @@ class RemindersFragment : Fragment() {
             if (!ReminderScheduler.canScheduleExact(requireContext())) {
                 requireContext().showToast(R.string.reminder_exact_alarm_needed)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            Uri.parse("package:${requireContext().packageName}")
+                        )
+                    )
                 }
             }
 
@@ -334,6 +369,7 @@ class RemindersFragment : Fragment() {
                 saveAll()
             }
 
+            dialogBinding.btnReminderSave.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             ReminderScheduler.schedule(requireContext(), reminder)
             refreshList()
             requireContext().showToast(if (isEdit) R.string.reminder_updated else R.string.reminder_added)

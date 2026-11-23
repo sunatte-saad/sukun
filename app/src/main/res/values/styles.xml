@@ -4,10 +4,7 @@
 
         <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
 
-        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="o_mr1">shortEdges
-        </item>
-        <item name="android:windowTranslucentStatus">true</item>
-        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="o_mr1">shortEdges</item>
         <item name="android:colorEdgeEffect">@android:color/transparent</item>
 
         <item name="android:fitsSystemWindows">false</item>
@@ -23,17 +20,15 @@
 
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <!--        <item name="android:enforceStatusBarContrast">false</item>-->
         <item name="android:enforceNavigationBarContrast" tools:targetApi="q">false</item>
-        <!--        <item name="android:windowTranslucentStatus">false</item>-->
-        <!--        <item name="android:windowTranslucentNavigation">true</item>-->
 
         <item name="colorPrimary">@color/ink</item>
         <item name="colorPrimaryDark">@android:color/darker_gray</item>
         <item name="colorAccent">@color/ink</item>
+        <item name="colorControlHighlight">@color/ripple_light</item>
 
         <item name="primaryColor">@color/ink</item>
-        <item name="primaryInverseColor">@color/blackInverse</item>
+        <item name="primaryInverseColor">@color/surface_light_dialog</item>
         <item name="primaryTextShadowColor">@color/whiteTrans80</item>
         <item name="scrimColor">@color/scrim_light</item>
         <!-- Quiet step is 70% ink. The attr name is historical. -->
@@ -42,11 +37,86 @@
         <item name="primaryColorInverseTrans50">@color/blackInverseTrans50</item>
         <item name="primaryColorInverseTrans80">@color/blackInverseTrans80</item>
         <item name="primaryColorInverseTrans90">@color/blackInverseTrans90</item>
-        <item name="primaryShadeColor">@color/whiteInverseTrans10</item>
-        <item name="primaryShadeDarkColor">@color/whiteInverseTrans25</item>
-        <item name="dialogShadeColor">@color/blackInverseTrans90</item>
-        <item name="dividerColor">@color/whiteInverseTrans25</item>
+        <item name="primaryShadeColor">@color/surface_light_card_subtle</item>
+        <item name="primaryShadeDarkColor">@color/surface_light_card</item>
+        <item name="dialogShadeColor">@color/surface_light_dialog</item>
+        <item name="dividerColor">@color/divider_light</item>
 
+        <item name="alertDialogTheme">@style/SukunAlertDialogTheme</item>
+        <item name="android:alertDialogTheme">@style/SukunAlertDialogTheme</item>
+        <item name="fontRegular">@font/inter_regular</item>
+        <item name="fontMedium">@font/inter_medium</item>
+        <item name="fontBold">@font/inter_semibold</item>
+        <item name="android:fontFamily">?attr/fontRegular</item>
+        <item name="fontFamily">?attr/fontRegular</item>
+
+    </style>
+
+    <style name="FontOverlay.Inter" parent="">
+        <item name="fontRegular">@font/inter_regular</item>
+        <item name="fontMedium">@font/inter_medium</item>
+        <item name="fontBold">@font/inter_semibold</item>
+        <item name="android:fontFamily">@font/inter_regular</item>
+        <item name="fontFamily">@font/inter_regular</item>
+    </style>
+
+    <style name="FontOverlay.Outfit" parent="">
+        <item name="fontRegular">@font/outfit_regular</item>
+        <item name="fontMedium">@font/outfit_medium</item>
+        <item name="fontBold">@font/outfit_semibold</item>
+        <item name="android:fontFamily">@font/outfit_regular</item>
+        <item name="fontFamily">@font/outfit_regular</item>
+    </style>
+
+    <style name="FontOverlay.Jakarta" parent="">
+        <item name="fontRegular">@font/jakarta_regular</item>
+        <item name="fontMedium">@font/jakarta_medium</item>
+        <item name="fontBold">@font/jakarta_semibold</item>
+        <item name="android:fontFamily">@font/jakarta_regular</item>
+        <item name="fontFamily">@font/jakarta_regular</item>
+    </style>
+
+    <style name="FontOverlay.Lora" parent="">
+        <item name="fontRegular">@font/lora_regular</item>
+        <item name="fontMedium">@font/lora_medium</item>
+        <item name="fontBold">@font/lora_semibold</item>
+        <item name="android:fontFamily">@font/lora_regular</item>
+        <item name="fontFamily">@font/lora_regular</item>
+    </style>
+
+    <style name="FontOverlay.System" parent="">
+        <item name="fontRegular">sans-serif</item>
+        <item name="fontMedium">sans-serif-medium</item>
+        <item name="fontBold">sans-serif-medium</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
+    </style>
+
+    <style name="SukunAlertDialogTheme" parent="Theme.AppCompat.Light.Dialog.Alert">
+        <item name="colorPrimary">@color/ink</item>
+        <item name="colorAccent">@color/ink</item>
+        <item name="android:windowBackground">@drawable/rounded_rect_dialog</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorSecondary">@color/inkTrans80</item>
+        <item name="android:backgroundDimAmount">0.55</item>
+        <item name="android:fontFamily">?attr/fontRegular</item>
+        <item name="fontFamily">?attr/fontRegular</item>
+        <item name="buttonBarPositiveButtonStyle">@style/SukunDialogButtonPositive</item>
+        <item name="buttonBarNegativeButtonStyle">@style/SukunDialogButtonNeutral</item>
+        <item name="buttonBarNeutralButtonStyle">@style/SukunDialogButtonNeutral</item>
+    </style>
+
+    <style name="SukunDialogButtonPositive" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:fontFamily">?attr/fontBold</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:letterSpacing">0.01</item>
+    </style>
+
+    <style name="SukunDialogButtonNeutral" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:textColor">@color/inkTrans70</item>
+        <item name="android:fontFamily">?attr/fontMedium</item>
+        <item name="android:textAllCaps">false</item>
     </style>
 
     <style name="WindowAnimationTransition">
@@ -72,37 +142,45 @@
         <item name="android:textSize">@dimen/text_large</item>
         <item name="android:textColor">?attr/primaryColor</item>
         <item name="android:editTextColor">?attr/primaryColor</item>
-        <item name="android:textColorHint">?attr/primaryColor</item>
-        <item name="android:fontFamily">sans-serif-light</item>
+        <item name="android:textColorHint">?attr/primaryColorTrans50</item>
+        <item name="android:fontFamily">?attr/fontRegular</item>
         <item name="android:inputType">textCapSentences|textNoSuggestions</item>
         <item name="android:cursorVisible">true</item>
         <item name="android:textCursorDrawable">@drawable/search_cursor</item>
     </style>
 
     <style name="TextDefault" parent="@android:style/TextAppearance.Large">
+        <item name="android:fontFamily">?attr/fontRegular</item>
         <item name="android:textColor">?attr/primaryColor</item>
         <item name="android:textColorHint">?attr/primaryColorTrans80</item>
         <item name="android:shadowColor">?attr/primaryTextShadowColor</item>
         <item name="android:shadowDx">0</item>
-        <item name="android:shadowDy">2</item>
-        <item name="android:shadowRadius">4</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">2</item>
     </style>
 
     <style name="TextLarge" parent="TextDefault">
-        <item name="android:fontFamily">sans-serif-light</item>
+        <item name="android:fontFamily">?attr/fontBold</item>
+        <item name="android:letterSpacing">-0.015</item>
         <item name="android:textSize">@dimen/text_large</item>
+        <item name="android:shadowRadius">0</item>
     </style>
 
     <style name="TextMedium" parent="TextDefault">
-        <item name="android:textSize">20sp</item>
+        <item name="android:fontFamily">?attr/fontMedium</item>
+        <item name="android:textSize">19sp</item>
+        <item name="android:shadowRadius">0</item>
     </style>
 
     <style name="TextSmall" parent="TextDefault">
+        <item name="android:fontFamily">?attr/fontRegular</item>
         <item name="android:textSize">@dimen/text_small</item>
+        <item name="android:shadowRadius">0</item>
     </style>
 
     <style name="TextSmallBold" parent="TextSmall">
-        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">?attr/fontBold</item>
+        <item name="android:textStyle">normal</item>
     </style>
 
     <style name="TextSmallLight" parent="TextSmall">
@@ -112,7 +190,7 @@
     <style name="SettingsOnOffSwitchTheme">
         <item name="colorControlActivated">?attr/primaryColor</item>
         <item name="colorSwitchThumbNormal">?attr/primaryColorTrans50</item>
-        <item name="android:colorForeground">?attr/primaryColorTrans50</item>
+        <item name="android:colorForeground">?attr/dividerColor</item>
     </style>
 
     <style name="SettingsOnOffSwitch" parent="Widget.AppCompat.CompoundButton.Switch">

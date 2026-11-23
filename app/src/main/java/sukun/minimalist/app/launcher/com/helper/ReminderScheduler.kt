@@ -37,20 +37,34 @@ object ReminderScheduler {
             return
         }
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) return
         val triggerAt = computeNextTrigger(reminder) ?: return
         val pi = buildPendingIntent(context, reminder)
         alarmManager.cancel(pi)
+        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+        if (canExact) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                } else {
+                    alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
+                return
+            } catch (_: SecurityException) {
+                // Fall back to inexact alarm below
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
         } else {
-            alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
         }
     }
 
     fun cancel(context: Context, reminderId: Int) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val intent = Intent(context, ReminderReceiver::class.java)
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            action = Constants.Reminder.ACTION
+        }
         val pi = PendingIntent.getBroadcast(
             context,
             Constants.Reminder.BASE_REQUEST_CODE + reminderId,
@@ -58,6 +72,7 @@ object ReminderScheduler {
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
         ) ?: return
         alarmManager.cancel(pi)
+        pi.cancel()
     }
 
     fun canScheduleExact(context: Context): Boolean {
@@ -86,8 +101,9 @@ object ReminderScheduler {
                     set(Calendar.SECOND, 0)
                     set(Calendar.MILLISECOND, 0)
                 }
+                val interval = reminder.intervalHours.coerceAtLeast(1)
                 while (cal.timeInMillis <= now) {
-                    cal.add(Calendar.HOUR_OF_DAY, reminder.intervalHours)
+                    cal.add(Calendar.HOUR_OF_DAY, interval)
                 }
                 cal.timeInMillis
             }

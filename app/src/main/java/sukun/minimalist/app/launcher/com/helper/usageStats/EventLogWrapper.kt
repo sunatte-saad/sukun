@@ -6,14 +6,17 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.icu.util.Calendar
 import android.util.Log
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import java.util.function.BiConsumer
 import kotlin.math.max
 import kotlin.math.min
 
 class EventLogWrapper(private val context: Context) {
-    private val usageStatsManager by lazy { context.getSystemService("usagestats") as UsageStatsManager }
-    private val guardian = UnmatchedCloseEventGuardian(usageStatsManager)
+    private val usageStatsManager: UsageStatsManager? by lazy {
+        context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+    }
+    private val guardian by lazy { usageStatsManager?.let { UnmatchedCloseEventGuardian(it) } }
 
 
     /**
@@ -58,7 +61,8 @@ class EventLogWrapper(private val context: Context) {
         }
 
         // Assumption: events are ordered chronologically
-        val events = usageStatsManager.queryEvents(queryStart, end) ?: return emptyList()
+        val manager = usageStatsManager ?: return emptyList()
+        val events = manager.queryEvents(queryStart, end) ?: return emptyList()
 
         /* …except that sometimes, the events that are close to each other are swapped in a way that
          * breaks the assumption that all end times which do not have a matching start time have
@@ -122,7 +126,7 @@ class EventLogWrapper(private val context: Context) {
                         validateUnmatchedCloses &&
                         moveToForegroundMap.keys.none { it.packageName == event.packageName } &&
                         // Test if this unmatched close event is True by asking the Guardian to scan for it
-                        guardian.test(event, queryStart)
+                        guardian?.test(event, queryStart) == true
                     ) {
                         // Identified as True unmatched close event. Take start as a starting timestamp.
                         queryStart
@@ -307,12 +311,13 @@ class EventLogWrapper(private val context: Context) {
      * @param day Day since epoch
      */
     private fun getForegroundStatsByDay(day: Long): List<ComponentForegroundStat> {
-        val cal = Calendar.getInstance()
-        val timeZoneOffset = cal.timeZone.getOffset(System.currentTimeMillis())
+        val timeZone = TimeZone.getDefault()
+        val dayMillis = TimeUnit.DAYS.toMillis(day)
+        val nextDayMillis = TimeUnit.DAYS.toMillis(day + 1)
 
-        // To convert epoch day to milliseconds, we first get the UTC millis and then adjust for timezone
-        val start = TimeUnit.DAYS.toMillis(day) - timeZoneOffset
-        val end = TimeUnit.DAYS.toMillis(day + 1) - timeZoneOffset
+        // To convert epoch day to milliseconds, we first get the UTC millis and then adjust for that day's timezone offset
+        val start = dayMillis - timeZone.getOffset(dayMillis)
+        val end = nextDayMillis - timeZone.getOffset(nextDayMillis)
         return getForegroundStatsByTimestamps(start, end)
     }
 

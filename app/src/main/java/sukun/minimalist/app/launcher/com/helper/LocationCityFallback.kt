@@ -11,6 +11,8 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +42,31 @@ internal data class GuessedCity(
 private var cityPromptJob: Job? = null
 private var cityPromptDialog: AlertDialog? = null
 
+private fun dismissCityPromptSafely(dialog: AlertDialog?) {
+    if (dialog == null) return
+    try {
+        if (dialog.isShowing) dialog.dismiss()
+    } catch (_: Exception) {
+    }
+    if (cityPromptDialog === dialog) cityPromptDialog = null
+}
+
+private fun attachCleanupObserver(activity: FragmentActivity, dialog: AlertDialog? = null) {
+    val observer = object : DefaultLifecycleObserver {
+        override fun onDestroy(owner: LifecycleOwner) {
+            owner.lifecycle.removeObserver(this)
+            cityPromptJob?.cancel()
+            cityPromptJob = null
+            dismissCityPromptSafely(dialog ?: cityPromptDialog)
+        }
+    }
+    activity.lifecycle.addObserver(observer)
+    dialog?.setOnDismissListener {
+        activity.lifecycle.removeObserver(observer)
+        if (cityPromptDialog === dialog) cityPromptDialog = null
+    }
+}
+
 fun Context.needsManualCityPrompt(prefs: Prefs): Boolean {
     if (!prefs.privacyAndSetupComplete) return false
     if (hasWeatherLocationPermission()) return false
@@ -65,6 +92,7 @@ fun Context.promptForManualCityIfNeeded(
     if (cityPromptJob?.isActive == true) return true
 
     val dialogScope = scope ?: activity.lifecycleScope
+    attachCleanupObserver(activity)
     cityPromptJob = dialogScope.launch {
         val guess = guessCityForManualLocation(activity)
         if (activity.isFinishing || activity.isDestroyed) return@launch
@@ -235,9 +263,7 @@ private fun showCityConfirmDialog(
         .create()
     dialog.setCanceledOnTouchOutside(false)
     dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-    dialog.setOnDismissListener {
-        if (cityPromptDialog === dialog) cityPromptDialog = null
-    }
+    attachCleanupObserver(activity, dialog)
 
     var saving = false
     fun submit() {
@@ -256,8 +282,7 @@ private fun showCityConfirmDialog(
                 latitude = resolved.latitude,
                 longitude = resolved.longitude,
             )
-            cityPromptDialog = null
-            dialog.dismiss()
+            dismissCityPromptSafely(dialog)
             activity.refreshAfterManualLocation(viewModel)
             onConfirmed?.invoke()
         }

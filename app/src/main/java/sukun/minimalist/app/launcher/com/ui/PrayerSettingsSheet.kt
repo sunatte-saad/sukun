@@ -45,6 +45,7 @@ class PrayerSettingsSheet : DialogFragment() {
     interface Listener {
         fun onPrayerSettingsChanged()
         fun onPrayerLocationNeeded()
+        fun onPrayerAnalyticsRequested() {}
     }
 
     private var _binding: BottomSheetPrayerSettingsBinding? = null
@@ -67,6 +68,7 @@ class PrayerSettingsSheet : DialogFragment() {
             prefs.azanSound = Constants.AzanSound.CUSTOM
             prefs.azanCustomUri = uri.toString()
             prefs.azanEnabled = true
+            requestNotificationPermissionIfNeeded()
             updateAzanChips()
             updateCustomAzanRow()
             refreshPrayer(promptForAlarmPermission = true)
@@ -131,6 +133,21 @@ class PrayerSettingsSheet : DialogFragment() {
             dismiss()
             listener?.onPrayerLocationNeeded()
         }
+        binding.prayerCalcMethodRow.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            hideSelectors()
+            showCalcMethodPicker()
+        }
+        binding.prayerMadhabRow.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            hideSelectors()
+            showMadhabPicker()
+        }
+        binding.prayerQiblaRow.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            hideSelectors()
+            QiblaCompassDialog.show(requireContext(), prefs)
+        }
         binding.azanRow.setOnClickListener {
             val show = !binding.azanSelectLayout.isVisible
             hideSelectors()
@@ -145,6 +162,16 @@ class PrayerSettingsSheet : DialogFragment() {
                 customAzanPickerLauncher.launch(arrayOf("audio/*"))
             }
         }
+        binding.prayerDotsOnOff.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            prefs.showPrayerCheckerOnHome = binding.prayerDotsOnOff.isChecked
+            listener?.onPrayerSettingsChanged()
+        }
+        binding.prayerAnalyticsRow.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            dismiss()
+            listener?.onPrayerAnalyticsRequested()
+        }
     }
 
     private fun hideSelectors() {
@@ -154,10 +181,75 @@ class PrayerSettingsSheet : DialogFragment() {
     private fun updateUI() {
         hideSelectors()
         updateLocationLabel()
+        updateCalcLabels()
         updateAzanChips()
         updateCustomAzanRow()
+        binding.prayerDotsOnOff.isChecked = prefs.showPrayerCheckerOnHome
         ensureAzanDownloaded()
         applyPremiumVisuals()
+    }
+
+    private fun updateCalcLabels() {
+        binding.prayerCalcMethodValue.text = when (prefs.prayerCalcMethod) {
+            "karachi" -> "Karachi"
+            "umm_al_qura" -> "Umm al-Qura"
+            "isna" -> "ISNA"
+            "egyptian" -> "Egyptian"
+            else -> "MWL"
+        }
+        binding.prayerMadhabValue.text = when (prefs.prayerMadhab) {
+            "hanafi" -> "Hanafi"
+            else -> "Standard"
+        }
+    }
+
+    private fun showCalcMethodPicker() {
+        val methods = listOf(
+            "mwl" to "Muslim World League (MWL)",
+            "karachi" to "University of Islamic Sciences, Karachi",
+            "umm_al_qura" to "Umm al-Qura, Makkah",
+            "isna" to "ISNA (North America)",
+            "egyptian" to "Egyptian General Authority",
+        )
+        val labels = methods.map { it.second }.toTypedArray()
+        val selected = methods.indexOfFirst { it.first == prefs.prayerCalcMethod }.coerceAtLeast(0)
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle("Calculation method")
+            .setSingleChoiceItems(labels, selected) { dlg, which ->
+                val chosen = methods[which].first
+                if (prefs.prayerCalcMethod != chosen) {
+                    prefs.prayerCalcMethod = chosen
+                    updateCalcLabels()
+                    refreshPrayer(forceLocationRefresh = false)
+                    listener?.onPrayerSettingsChanged()
+                }
+                dlg.dismiss()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showMadhabPicker() {
+        val options = listOf(
+            "shafi" to "Standard (Shafi, Maliki, Hanbali)",
+            "hanafi" to "Hanafi (later Asr)",
+        )
+        val labels = options.map { it.second }.toTypedArray()
+        val selected = options.indexOfFirst { it.first == prefs.prayerMadhab }.coerceAtLeast(0)
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle("Asr madhab")
+            .setSingleChoiceItems(labels, selected) { dlg, which ->
+                val chosen = options[which].first
+                if (prefs.prayerMadhab != chosen) {
+                    prefs.prayerMadhab = chosen
+                    updateCalcLabels()
+                    refreshPrayer(forceLocationRefresh = false)
+                    listener?.onPrayerSettingsChanged()
+                }
+                dlg.dismiss()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private fun updateLocationLabel() {
@@ -205,6 +297,7 @@ class PrayerSettingsSheet : DialogFragment() {
         setOptionState(binding.chipAzanMakkah, sound == Constants.AzanSound.MAKKAH)
         setOptionState(binding.chipAzanMarylebone, sound == Constants.AzanSound.MARYLEBONE)
         setOptionState(binding.chipAzanCustom, sound == Constants.AzanSound.CUSTOM)
+        applyPremiumVisuals()
     }
 
     private fun updateCustomAzanRow() {
@@ -235,6 +328,7 @@ class PrayerSettingsSheet : DialogFragment() {
         updateAzanChips()
         updateCustomAzanRow()
         if (prefs.azanEnabled) {
+            requestNotificationPermissionIfNeeded()
             ensureExactAlarmPermissionIfNeeded()
             requestAzanDownload(sound)
         }
@@ -250,16 +344,18 @@ class PrayerSettingsSheet : DialogFragment() {
 
     private fun requestAzanDownload(sound: String, showOnlineToast: Boolean = true) {
         if (!isBundledAzanSound(sound)) return
+        val appContext = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
-            val downloaded = downloadAzan(requireContext(), sound)
+            val downloaded = downloadAzan(appContext, sound)
+            if (!isAdded) return@launch
             when {
                 downloaded && showOnlineToast ->
                     requireContext().showToast(R.string.azan_audio_downloaded)
                 downloaded -> Unit
-                requireContext().isNetworkAvailable() ->
+                appContext.isNetworkAvailable() ->
                     requireContext().showToast(R.string.azan_download_failed, Toast.LENGTH_LONG)
                 else -> {
-                    scheduleAzanDownloadWhenOnline(requireContext(), sound)
+                    scheduleAzanDownloadWhenOnline(appContext, sound)
                     requireContext().showToast(R.string.azan_will_download_when_online, Toast.LENGTH_LONG)
                 }
             }

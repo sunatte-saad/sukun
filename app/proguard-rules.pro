@@ -36,6 +36,7 @@
 -keep class androidx.credentials.** { *; }
 -dontwarn androidx.credentials.**
 -keep class com.google.android.gms.auth.api.signin.** { *; }
+-keep class com.google.android.gms.auth.api.identity.** { *; }
 -keep class sukun.minimalist.app.launcher.com.helper.GoogleSignInHostActivity { *; }
 -keep class sukun.minimalist.app.launcher.com.helper.GoogleAuthHelper { *; }
 

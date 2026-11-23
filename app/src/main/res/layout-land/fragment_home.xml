@@ -16,7 +16,7 @@
         android:clickable="true"
         android:contentDescription="@string/lock_layout_description"
         android:focusable="true"
-        android:importantForAccessibility="yes" />
+        android:importantForAccessibility="no" />
 
     <!-- Placeholder layout for showing recent apps-->
     <FrameLayout
@@ -26,7 +26,7 @@
         android:clickable="true"
         android:contentDescription="@string/recents_layout_description"
         android:focusable="true"
-        android:importantForAccessibility="yes" />
+        android:importantForAccessibility="no" />
 
     <View
         android:id="@+id/readabilityScrim"
@@ -73,8 +73,6 @@
                 style="@style/TextDefault"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:format12Hour="EEE, dd MMM"
-                android:format24Hour="EEE, dd MMM"
                 android:paddingHorizontal="3dp"
                 android:textSize="@dimen/date_size"
                 tools:text="Thu, 30 Dec" />
@@ -109,7 +107,7 @@
                     android:format24Hour="HH:mm"
                     android:gravity="center"
                     android:textAlignment="center"
-                    android:textSize="44sp"
+                    android:textSize="32sp"
                     tools:text="19:24" />
 
                 <TextView
@@ -173,10 +171,15 @@
         android:layout_gravity="center_horizontal"
         android:layout_marginTop="104dp"
         android:alpha="0.92"
+        android:clickable="true"
+        android:elevation="10dp"
         android:ellipsize="end"
+        android:focusable="true"
         android:fontFamily="sans-serif-light"
         android:letterSpacing="0.02"
-        android:maxLines="1"
+        android:longClickable="true"
+        android:maxLines="2"
+        android:minHeight="48dp"
         android:textSize="@dimen/date_size"
         android:visibility="gone"
         tools:text="24°C · Partly cloudy"
@@ -190,10 +193,15 @@
         android:layout_gravity="center_horizontal"
         android:layout_marginTop="118dp"
         android:alpha="0.92"
+        android:clickable="true"
+        android:elevation="8dp"
         android:ellipsize="end"
+        android:focusable="true"
         android:fontFamily="sans-serif-light"
         android:letterSpacing="0.02"
+        android:longClickable="true"
         android:maxLines="1"
+        android:minHeight="48dp"
         android:textSize="@dimen/date_size"
         android:visibility="gone"
         tools:text="Maghrib · 6:43 PM · 24m left"
@@ -254,6 +262,7 @@
                 android:minWidth="18dp"
                 android:minHeight="18dp"
                 android:paddingHorizontal="4dp"
+                android:shadowRadius="0"
                 android:textColor="@android:color/black"
                 android:textSize="11sp"
                 android:visibility="gone"
@@ -293,6 +302,7 @@
                 android:minWidth="18dp"
                 android:minHeight="18dp"
                 android:paddingHorizontal="4dp"
+                android:shadowRadius="0"
                 android:textColor="@android:color/black"
                 android:textSize="11sp"
                 android:visibility="gone"
@@ -416,13 +426,15 @@
         <TextView
             android:id="@+id/homeAppAdd"
             style="@style/TextLarge"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginTop="4dp"
             android:background="@drawable/bg_home_app_add"
             android:contentDescription="@string/home_app_add"
             android:gravity="center"
             android:includeFontPadding="false"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
             android:text="+"
             android:textColor="?attr/primaryColorTrans50"
             android:visibility="gone"
@@ -439,7 +451,9 @@
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginHorizontal="8dp"
         android:layout_marginBottom="56dp"
-        android:text="@string/swipe_up_for_apps" />
+        android:text="@string/swipe_up_for_apps"
+        android:visibility="gone"
+        tools:visibility="visible" />
 
     <!-- Set default launcher -->
     <TextView

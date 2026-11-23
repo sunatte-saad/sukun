@@ -22,9 +22,7 @@ class WallpaperWorker(appContext: Context, workerParams: WorkerParameters) : Cor
         if (prefs.dailyWallpaper.not()) return@coroutineScope Result.success()
 
         val forceRefresh = inputData.getBoolean(KEY_FORCE_REFRESH, false)
-        if (!forceRefresh && prefs.lastWallpaperUpdateTime > 0L &&
-            System.currentTimeMillis() - prefs.lastWallpaperUpdateTime < Constants.ONE_DAY_IN_MILLIS
-        ) {
+        if (!forceRefresh && !prefs.isDailyWallpaperStaleToday()) {
             return@coroutineScope Result.success()
         }
 
@@ -34,21 +32,28 @@ class WallpaperWorker(appContext: Context, workerParams: WorkerParameters) : Cor
         }
 
         val wallType = checkWallpaperType()
-        val wallpaperUrl = getRandomWallpaperUrl(prefs.dailyWallpaperUrl)
-        val success = when {
-            prefs.dailyWallpaperUrl == wallpaperUrl -> true
-            applyWallpaper(wallpaperUrl, wallType) -> true
-            applyWallpaper(getDefaultWallpaperUrl(), wallType) -> true
-            else -> {
-                applyOfflineFallback()
-                false
+        val candidates = fetchHighQualityWallpaperCandidates(
+            darkTheme = wallType == Constants.WALL_TYPE_DARK,
+            currentWallpaperUrl = prefs.dailyWallpaperUrl,
+        )
+
+        var success = false
+        for (candidateUrl in candidates) {
+            if (candidateUrl.isBlank()) continue
+            if (applyWallpaper(candidateUrl, wallType)) {
+                success = true
+                break
             }
         }
 
-        if (success)
-            Result.success()
-        else
-            Result.retry()
+        when {
+            success -> Result.success()
+            runAttemptCount >= MAX_RETRY_ATTEMPTS -> {
+                applyOfflineFallback()
+                Result.failure()
+            }
+            else -> Result.retry()
+        }
     }
 
     private suspend fun applyWallpaper(url: String, wallType: String): Boolean {
@@ -60,6 +65,8 @@ class WallpaperWorker(appContext: Context, workerParams: WorkerParameters) : Cor
         if (applied) {
             prefs.dailyWallpaperUrl = url
             prefs.lastWallpaperUpdateTime = System.currentTimeMillis()
+            prefs.lastWallpaperUpdateDate = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(java.util.Date())
             prefs.wallpaperPendingSync = false
         }
         return applied
@@ -91,6 +98,7 @@ class WallpaperWorker(appContext: Context, workerParams: WorkerParameters) : Cor
     }
 
     companion object {
+        private const val MAX_RETRY_ATTEMPTS = 3
         const val KEY_FORCE_REFRESH = "force_refresh"
 
         fun scheduleSyncWhenOnline(context: Context) {

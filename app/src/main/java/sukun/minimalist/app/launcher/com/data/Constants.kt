@@ -49,6 +49,8 @@ object Constants {
     object ClockStyle {
         const val STANDARD = "standard"
         const val DAY_RING = "day_ring"
+        const val STACKED = "stacked"
+        const val ANALOG = "analog"
     }
 
     object SwipeDownAction {
@@ -270,6 +272,6 @@ object Constants {
     const val MAX_HOME_APPS_SMALL = 7
     const val MAX_HOME_APPS_MEDIUM = 6
     const val MAX_HOME_APPS_LARGE = 5
-    const val TEXT_SIZE_SMALL_MAX_SCALE = 0.95f
-    const val TEXT_SIZE_MEDIUM_MAX_SCALE = 1.05f
+    const val TEXT_SIZE_SMALL_MAX_SCALE = 1.06f
+    const val TEXT_SIZE_MEDIUM_MAX_SCALE = 1.20f
 }

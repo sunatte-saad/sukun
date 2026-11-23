@@ -20,19 +20,25 @@ class HourlyChimeReceiver : BroadcastReceiver() {
             pendingResult.finish()
             return
         }
-        val holdMs = HourlyChimeEffects.holdMsForStyle(
-            HourlyChimeEffects.resolveStyle(appContext, prefs.hourlyChimeStyle)
-        )
+        var effectRan = false
         try {
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             if (isInChimeWindow(hour, prefs.hourlyChimeStartHour, prefs.hourlyChimeEndHour)) {
                 HourlyChimeEffects.playStyle(appContext, prefs.hourlyChimeStyle, prefs)
+                effectRan = true
             }
             HourlyChimeScheduler.scheduleNext(appContext, prefs)
         } finally {
-            Handler(Looper.getMainLooper()).postDelayed({
+            if (effectRan) {
+                val holdMs = HourlyChimeEffects.holdMsForStyle(
+                    HourlyChimeEffects.resolveStyle(appContext, prefs.hourlyChimeStyle)
+                )
+                Handler(Looper.getMainLooper()).postDelayed({
+                    pendingResult.finish()
+                }, holdMs)
+            } else {
                 pendingResult.finish()
-            }, holdMs)
+            }
         }
     }
 

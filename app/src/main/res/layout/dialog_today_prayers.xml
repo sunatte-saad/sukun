@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:padding="20dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:animateLayoutChanges="true"
+        android:background="@drawable/rounded_rect_dialog"
+        android:elevation="12dp"
+        android:orientation="vertical"
+        android:padding="22dp">
+
+        <!-- Header -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/TextLarge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Today's prayers"
+                    android:textColor="?attr/primaryColor"
+                    android:textSize="18sp" />
+
+                <TextView
+                    android:id="@+id/tvTodayPrayersDate"
+                    style="@style/TextSmall"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:alpha="0.6"
+                    android:textColor="?attr/primaryColor"
+                    android:textSize="12sp"
+                    tools:text="Saturday, Nov 21" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvTodayPrayersCount"
+                style="@style/TextSmallBold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_chip_unselected"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="5dp"
+                android:textColor="?attr/primaryColor"
+                android:textSize="12.5sp"
+                tools:text="3 / 5" />
+        </LinearLayout>
+
+        <!-- Progress Bar -->
+        <ProgressBar
+            android:id="@+id/pbTodayPrayers"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="5dp"
+            android:layout_marginTop="14dp"
+            android:max="5"
+            android:progressDrawable="@drawable/bg_prayer_progress"
+            tools:progress="3" />
+
+        <!-- 5 Segmented M3 Prayer Rows -->
+        <LinearLayout
+            android:id="@+id/todayPrayersListContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="vertical" />
+
+        <!-- Encouraging completion note -->
+        <TextView
+            android:id="@+id/tvTodayPrayersNote"
+            style="@style/TextSmall"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:alpha="0.65"
+            android:gravity="center"
+            android:textColor="?attr/primaryColor"
+            android:textSize="12sp"
+            tools:text="Tap any prayer to mark it offered" />
+
+        <!-- Footer actions -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnTodayPrayersAnalytics"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_dialog_secondary_button"
+                android:gravity="center"
+                android:minHeight="44dp"
+                android:paddingVertical="11dp"
+                android:text="Analytics"
+                android:textColor="?attr/primaryColorTrans80"
+                android:textSize="13.5sp" />
+
+            <TextView
+                android:id="@+id/btnTodayPrayersDone"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_dialog_primary_button"
+                android:gravity="center"
+                android:minHeight="44dp"
+                android:paddingVertical="11dp"
+                android:text="Done"
+                android:textColor="?attr/primaryInverseColor"
+                android:textSize="13.5sp" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+</FrameLayout>
