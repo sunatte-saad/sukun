@@ -25,6 +25,7 @@ class AppTourController(
     private val isDefaultLauncher: () -> Boolean,
     private val onRequestDefaultLauncher: () -> Unit,
     private val onFinished: () -> Unit,
+    private val onSlideChanged: (Int) -> Unit = {},
 ) {
 
     private data class Slide(
@@ -79,7 +80,10 @@ class AppTourController(
         ),
     )
 
+    val lastSlideIndex: Int get() = slides.lastIndex
+
     private var currentIndex = 0
+    private var awaitingDefaultLauncher = false
     private var ringAnimator: ValueAnimator? = null
     private val storyBarsContainer: LinearLayout = overlay.findViewById(R.id.tourStoryBars)
     private val tourRoot: View = overlay.findViewById(R.id.appTourRoot)
@@ -111,9 +115,11 @@ class AppTourController(
             if (currentIndex < slides.lastIndex) {
                 showSlide(currentIndex + 1, forward = true)
             } else if (isDefaultLauncher()) {
+                awaitingDefaultLauncher = false
                 dismiss()
                 onFinished()
             } else {
+                awaitingDefaultLauncher = true
                 onRequestDefaultLauncher()
             }
         }
@@ -171,18 +177,30 @@ class AppTourController(
         }
     }
 
-    fun show() {
-        currentIndex = 0
+    fun show(startIndex: Int = 0) {
+        val clamped = startIndex.coerceIn(0, slides.lastIndex)
+        currentIndex = clamped
+        awaitingDefaultLauncher = false
         overlay.alpha = 0f
         overlay.visibility = View.VISIBLE
         overlay.animate().alpha(1f).setDuration(240L).start()
         ViewCompat.requestApplyInsets(tourRoot)
-        showSlide(0, forward = true, animate = false)
+        showSlide(clamped, forward = true, animate = false)
     }
 
     fun refreshDefaultLauncherState() {
         if (!overlay.isVisible) return
         if (currentIndex == slides.lastIndex) {
+            if (isDefaultLauncher()) {
+                if (awaitingDefaultLauncher) {
+                    awaitingDefaultLauncher = false
+                    dismiss()
+                    onFinished()
+                    return
+                }
+                tvTitle.text = "You're all set"
+                tvBody.text = "Sukun is already your default home app. Enjoy a calmer phone."
+            }
             updateActionButtons()
         }
     }
@@ -208,6 +226,7 @@ class AppTourController(
 
     private fun showSlide(index: Int, forward: Boolean, animate: Boolean = true) {
         currentIndex = index.coerceIn(0, slides.lastIndex)
+        onSlideChanged(currentIndex)
         val slide = slides[currentIndex]
 
         heroViews.forEachIndexed { i, view ->

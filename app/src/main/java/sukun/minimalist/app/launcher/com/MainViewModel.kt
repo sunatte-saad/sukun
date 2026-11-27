@@ -188,6 +188,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
+    fun updateOnboardingStep(index: Int) {
+        if (onboardingActive.value != true) return
+        onboardingStepIndex.value = index
+        prefs.onboardingTourStep = index
+    }
+
     fun skipOnboarding() {
         completeOnboarding()
     }
@@ -196,6 +202,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.onboardingComplete = true
         prefs.firstSettingsOpen = false
         prefs.onboardingTourActive = false
+        prefs.onboardingTourStep = 0
         onboardingActive.value = false
     }
 

@@ -172,7 +172,8 @@ class MainActivity : AppCompatActivity() {
             overlay = tourOverlay,
             isDefaultLauncher = { isSukunDefault(this) },
             onRequestDefaultLauncher = { requestHomeRole() },
-            onFinished = { viewModel.skipOnboarding() },
+            onFinished = { viewModel.completeOnboarding() },
+            onSlideChanged = { index -> viewModel.updateOnboardingStep(index) },
         )
 
         val onBackPressedCallback = object : OnBackPressedCallback(true) {
@@ -531,7 +532,13 @@ class MainActivity : AppCompatActivity() {
             binding.onboardingLayout.visibility = View.GONE
             binding.onboardingSpotlight.clear()
             if (active == true) {
-                appTourController?.show()
+                if (!completeTourIfFinishedLauncherStep()) {
+                    if (appTourController?.isShowing() != true) {
+                        appTourController?.show(prefs.onboardingTourStep)
+                    } else {
+                        appTourController?.refreshDefaultLauncherState()
+                    }
+                }
             } else {
                 appTourController?.dismiss()
             }
@@ -620,7 +627,9 @@ class MainActivity : AppCompatActivity() {
             viewModel.isSukunDefault()
             viewModel.refreshHome.postValue(false)
             binding.root.post {
-                appTourController?.refreshDefaultLauncherState()
+                if (!completeTourIfFinishedLauncherStep()) {
+                    appTourController?.refreshDefaultLauncherState()
+                }
             }
         }
     }
@@ -780,13 +789,25 @@ class MainActivity : AppCompatActivity() {
         viewModel.reportOnboardingAction(action)
     }
 
+    private fun completeTourIfFinishedLauncherStep(): Boolean {
+        val tour = appTourController ?: return false
+        if (!viewModel.isOnboardingActive()) return false
+        if (prefs.onboardingTourStep >= tour.lastSlideIndex && isSukunDefault(this)) {
+            tour.dismiss()
+            viewModel.completeOnboarding()
+            return true
+        }
+        return false
+    }
+
     private fun restoreOnboardingTourUi() {
         if (!viewModel.isOnboardingActive()) return
+        if (completeTourIfFinishedLauncherStep()) return
         try {
             binding.onboardingLayout.visibility = View.GONE
             binding.onboardingSpotlight.clear()
             if (appTourController?.isShowing() != true) {
-                appTourController?.show()
+                appTourController?.show(prefs.onboardingTourStep)
             } else {
                 appTourController?.refreshDefaultLauncherState()
             }
