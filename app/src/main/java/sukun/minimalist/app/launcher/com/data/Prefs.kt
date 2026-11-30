@@ -1564,6 +1564,15 @@ class Prefs(context: Context) {
         else -> sukun.minimalist.app.launcher.com.R.style.FontOverlay_Inter
     }
 
+    /**
+     * Optical scale factor normalizing perceived text size across fonts relative to Inter (1.0f).
+     * Compensates for intrinsic x-height / cap-height differences so switching fonts keeps visual
+     * text size consistent without mutating [textSizeScale].
+     */
+    fun resolveFontOpticalScale(): Float = opticalScaleForFont(appFont)
+
+    fun effectiveFontScale(): Float = effectiveFontScale(textSizeScale, appFont)
+
     var dailyInspirationShuffleOffset: Int
         get() {
             val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
@@ -1926,5 +1935,23 @@ class Prefs(context: Context) {
             "TRIAL_REMINDER_LAST_END",
             "FREE_TIER_DEFAULTS_APPLIED",
         )
+
+        /**
+         * Optical size multipliers relative to Inter (cap=0.728, xH=0.546):
+         * - Outfit (cap=0.694, xH=0.475): 1.10f balances x-height (-4.2%) and cap-height (+4.8%).
+         * - Lora (cap=0.700, xH=0.500): 1.06f balances x-height (-2.9%) and cap-height (+1.9%).
+         * - System / Roboto (cap=0.711, xH=0.528): 1.03f matches both within ~0.5%.
+         * - Plus Jakarta Sans (cap=0.745, xH=0.536): 1.00f already matches Inter optically.
+         */
+        fun opticalScaleForFont(fontKey: String): Float = when (fontKey) {
+            "outfit" -> 1.10f
+            "lora" -> 1.06f
+            "system" -> 1.03f
+            "jakarta" -> 1.00f
+            else -> 1.00f
+        }
+
+        fun effectiveFontScale(userTextSizeScale: Float, fontKey: String): Float =
+            (userTextSizeScale * opticalScaleForFont(fontKey)).coerceIn(0.5f, 2.2f)
     }
 }

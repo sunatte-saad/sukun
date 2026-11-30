@@ -66,7 +66,7 @@ object LocaleHelper {
             }
             config.setLayoutDirection(locale)
         }
-        config.fontScale = prefs.textSizeScale
+        config.fontScale = prefs.effectiveFontScale()
     }
 
     fun wrapContext(base: Context): Context {
