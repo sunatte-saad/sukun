@@ -104,14 +104,16 @@ class GoogleAuthHelper(private val context: Context) {
         }
 
         val serverClientId = webClientId()
-        val sha1 = appSigningSha1()
-        Log.i(
-            TAG,
-            "signIn start activity=${activity.javaClass.simpleName} " +
-                "finishing=${activity.isFinishing} destroyed=${activity.isDestroyed} " +
-                "hasFocus=${activity.hasWindowFocus()} " +
-                "webClientId=$serverClientId debug=${BuildConfig.DEBUG} sha1=$sha1"
-        )
+        if (BuildConfig.DEBUG) {
+            val sha1 = appSigningSha1()
+            Log.i(
+                TAG,
+                "signIn start activity=${activity.javaClass.simpleName} " +
+                    "finishing=${activity.isFinishing} destroyed=${activity.isDestroyed} " +
+                    "hasFocus=${activity.hasWindowFocus()} " +
+                    "webClientId=$serverClientId debug=${BuildConfig.DEBUG} sha1=$sha1"
+            )
+        }
         return requestGoogleSignInIntent(activity, serverClientId)
     }
 
@@ -150,7 +152,9 @@ class GoogleAuthHelper(private val context: Context) {
                 Log.e(TAG, "GoogleSignIn intent returned no email")
                 return SignInResult.Error(context.getString(R.string.sign_in_failed))
             }
-            Log.i(TAG, "GoogleSignIn intent ok email=$email name=${account.displayName}")
+            if (BuildConfig.DEBUG) {
+                Log.i(TAG, "GoogleSignIn intent ok email=$email name=${account.displayName}")
+            }
             SignInResult.Success(
                 GoogleAccount(
                     id = account.id?.takeIf { it.isNotBlank() } ?: email,
@@ -220,7 +224,13 @@ class GoogleAuthHelper(private val context: Context) {
         try {
             @Suppress("DEPRECATION")
             val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).build()
-            GoogleSignIn.getClient(context, options).signOut()
+            suspendCancellableCoroutine<Unit> { cont ->
+                @Suppress("DEPRECATION")
+                GoogleSignIn.getClient(context, options).signOut()
+                    .addOnCompleteListener {
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+            }
         } catch (e: Exception) {
             dump(e, "signOut GoogleSignIn.signOut failed (ignored)")
         }

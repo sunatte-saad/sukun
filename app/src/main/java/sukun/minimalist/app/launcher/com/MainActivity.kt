@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -71,10 +72,11 @@ import sukun.minimalist.app.launcher.com.helper.createHomeRoleRequestIntent
 import sukun.minimalist.app.launcher.com.helper.PremiumAccess
 import sukun.minimalist.app.launcher.com.helper.PremiumBillingManager
 import sukun.minimalist.app.launcher.com.helper.TrialReminder
-import sukun.minimalist.app.launcher.com.ui.SettingsFragment
 import sukun.minimalist.app.launcher.com.helper.showToast
 import sukun.minimalist.app.launcher.com.helper.turnOffSukunLauncher
 import sukun.minimalist.app.launcher.com.helper.dpToPx
+import sukun.minimalist.app.launcher.com.helper.getColorFromAttr
+import sukun.minimalist.app.launcher.com.ui.AppTourController
 import androidx.appcompat.app.AlertDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -134,6 +136,8 @@ class MainActivity : AppCompatActivity() {
     private var profileReceiver: BroadcastReceiver? = null
     private var ambientThemeController: AmbientThemeController? = null
     private var premiumBillingManager: PremiumBillingManager? = null
+    private var syncDirtyListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private val activeDialogs = mutableSetOf<AlertDialog>()
     private var driveRestoreDialogShowing = false
     private var driveRestorePromptedUpdatedAt = 0L
     private var driveRestoreChoiceMade = false
@@ -142,6 +146,7 @@ class MainActivity : AppCompatActivity() {
     private var trialReminderDialogShowing = false
     private var featureNudgeDialogShowing = false
     private var foregroundSessionStartedAt = 0L
+    private var appTourController: AppTourController? = null
 
     override fun attachBaseContext(context: Context) {
         val config = Configuration(context.resources.configuration)
@@ -153,6 +158,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         prefs = Prefs(this)
         AppCompatDelegate.setDefaultNightMode(prefs.resolveLaunchNightMode())
+        theme.applyStyle(prefs.resolveFontOverlayRes(), true)
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -161,8 +167,17 @@ class MainActivity : AppCompatActivity() {
         navController = this.findNavController(R.id.nav_host_fragment)
         viewModel = ViewModelProvider(this)[MainViewModel::class.java]
 
+        val tourOverlay = findViewById<View>(R.id.appTourOverlay)
+        appTourController = AppTourController(
+            overlay = tourOverlay,
+            isDefaultLauncher = { isSukunDefault(this) },
+            onRequestDefaultLauncher = { requestHomeRole() },
+            onFinished = { viewModel.skipOnboarding() },
+        )
+
         val onBackPressedCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (appTourController?.handleBack() == true) return
                 if (navController.currentDestination?.id != R.id.mainFragment) {
                     if (!navController.popBackStack()) {
                     }
@@ -182,10 +197,12 @@ class MainActivity : AppCompatActivity() {
         }
         enforcePremiumExpiry()
 
-        sukun.minimalist.app.launcher.com.helper.sync.AnalyticsRollupManager.ensureCurrent(this)
-        sukun.minimalist.app.launcher.com.helper.sync.ScreenTimeSnapshotWorker.schedule(this)
-        sukun.minimalist.app.launcher.com.helper.sync.AccountSyncWorker.schedule(this)
-        prefs.registerSyncDirtyListener {
+        lifecycleScope.launch(Dispatchers.IO) {
+            sukun.minimalist.app.launcher.com.helper.sync.AnalyticsRollupManager.ensureCurrent(applicationContext)
+            sukun.minimalist.app.launcher.com.helper.sync.ScreenTimeSnapshotWorker.schedule(applicationContext)
+            sukun.minimalist.app.launcher.com.helper.sync.AccountSyncWorker.schedule(applicationContext)
+        }
+        syncDirtyListener = prefs.registerSyncDirtyListener {
             if (prefs.isSignedIn) {
                 sukun.minimalist.app.launcher.com.helper.sync.AccountSyncManager
                     .markLocalDirty(applicationContext)
@@ -253,6 +270,7 @@ class MainActivity : AppCompatActivity() {
         enforcePremiumExpiry()
         if (!isRecreating) maybeShowTrialReminder()
         viewModel.isSukunDefault()
+        appTourController?.refreshDefaultLauncherState()
         checkOnboardingLauncherStep()
         if (viewModel.isOnboardingActive()) {
             restoreOnboardingTourUi()
@@ -261,7 +279,9 @@ class MainActivity : AppCompatActivity() {
         viewModel.syncAzanIfNeeded()
         if (prefs.isSignedIn &&
             sukun.minimalist.app.launcher.com.helper.sync.AccountSyncManager
-                .shouldOfferRestorePrompt(applicationContext)
+                .shouldOfferRestorePrompt(applicationContext) &&
+            sukun.minimalist.app.launcher.com.helper.sync.AccountSyncManager
+                .shouldCheckDrivePullOnResume()
         ) {
             lifecycleScope.launch(Dispatchers.IO) {
                 val outcome = sukun.minimalist.app.launcher.com.helper.sync.AccountSyncManager
@@ -298,7 +318,7 @@ class MainActivity : AppCompatActivity() {
         driveRestorePromptedUpdatedAt = remote.updatedAt
         driveRestoreDialogShowing = true
         driveRestoreChoiceMade = false
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.backup_drive_restore_title)
             .setMessage(R.string.backup_drive_restore_message)
             .setNegativeButton(R.string.backup_drive_restore_keep) { _, _ ->
@@ -328,15 +348,18 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            .setOnDismissListener {
-                driveRestoreDialogShowing = false
-                if (!driveRestoreChoiceMade) {
-                    sukun.minimalist.app.launcher.com.helper.sync.AccountSyncManager
-                        .recordDeclinedRemoteRestore(applicationContext, remote.updatedAt)
-                }
-                driveRestoreChoiceMade = false
+            .create()
+        dialog.setOnDismissListener {
+            activeDialogs.remove(dialog)
+            driveRestoreDialogShowing = false
+            if (!driveRestoreChoiceMade) {
+                sukun.minimalist.app.launcher.com.helper.sync.AccountSyncManager
+                    .recordDeclinedRemoteRestore(applicationContext, remote.updatedAt)
             }
-            .show()
+            driveRestoreChoiceMade = false
+        }
+        activeDialogs.add(dialog)
+        dialog.show()
     }
 
     override fun onPause() {
@@ -348,6 +371,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         isResumed = false
+        timerJob?.cancel()
+        timerJob = null
         if (viewModel.isAuthFlowActive) {
             android.util.Log.w(
                 sukun.minimalist.app.launcher.com.helper.GoogleAuthHelper.TAG,
@@ -374,7 +399,9 @@ class MainActivity : AppCompatActivity() {
                 "MainActivity.onUserLeaveHint during Google sign-in"
             )
         }
-        backToHomeScreen()
+        if (!isRecreating && !isChangingConfigurations) {
+            backToHomeScreen()
+        }
         super.onUserLeaveHint()
     }
 
@@ -501,22 +528,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
         viewModel.onboardingActive.observe(this) { active ->
-            binding.onboardingLayout.visibility = if (active == true) View.VISIBLE else View.GONE
+            binding.onboardingLayout.visibility = View.GONE
+            binding.onboardingSpotlight.clear()
             if (active == true) {
-                updateOnboardingPanel(viewModel.onboardingStepIndex.value ?: 0)
+                appTourController?.show()
             } else {
-                binding.onboardingSpotlight.clear()
+                appTourController?.dismiss()
             }
         }
-        viewModel.onboardingStepIndex.observe(this) { stepIndex ->
-            if (!viewModel.isOnboardingActive()) return@observe
-            val index = stepIndex ?: 0
-            updateOnboardingPanel(index)
-            syncOnboardingNavigation(index)
-            if (OnboardingManager.stepAt(index).requiredAction == OnboardingAction.SET_DEFAULT_LAUNCHER) {
-                viewModel.isSukunDefault()
-            }
-        }
+        viewModel.onboardingStepIndex.observe(this) { /* Handled by full-screen AppTourController */ }
         viewModel.isSukunDefault.observe(this) { /* no-op */ }
     }
 
@@ -524,19 +544,24 @@ class MainActivity : AppCompatActivity() {
         binding.onboardingLayout.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             binding.onboardingSpotlight.refresh()
         }
-        binding.btnOnboardingBack.setOnClickListener {
+        binding.btnOnboardingBack.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
             if (viewModel.onboardingGoBack()) {
                 handleOnboardingBackNavigation(viewModel.onboardingStepIndex.value ?: 0)
             }
         }
-        binding.btnOnboardingSkip.setOnClickListener {
+        binding.btnOnboardingSkip.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
             viewModel.skipOnboarding()
         }
-        binding.btnOnboardingPrimary.setOnClickListener {
+        binding.btnOnboardingPrimary.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
             val step = viewModel.currentOnboardingStep()
             when (step.requiredAction) {
                 OnboardingAction.TAP_START ->
                     viewModel.reportOnboardingAction(OnboardingAction.TAP_START)
+                OnboardingAction.OPEN_SETTINGS ->
+                    viewModel.reportOnboardingAction(OnboardingAction.OPEN_SETTINGS)
                 OnboardingAction.SET_DEFAULT_LAUNCHER ->
                     requestDefaultLauncherForOnboarding()
                 OnboardingAction.SEARCH_APPS,
@@ -594,14 +619,8 @@ class MainActivity : AppCompatActivity() {
             delay(500)
             viewModel.isSukunDefault()
             viewModel.refreshHome.postValue(false)
-            if (viewModel.isOnboardingActive()
-                && viewModel.currentOnboardingStep().requiredAction == OnboardingAction.SET_DEFAULT_LAUNCHER
-                && isSukunDefault(this@MainActivity)
-            ) {
-                binding.root.post {
-                    updateOnboardingPanel(viewModel.onboardingStepIndex.value ?: 0)
-                    checkOnboardingLauncherStep()
-                }
+            binding.root.post {
+                appTourController?.refreshDefaultLauncherState()
             }
         }
     }
@@ -622,16 +641,36 @@ class MainActivity : AppCompatActivity() {
         val total = OnboardingManager.steps.size
         val current = stepIndex + 1
 
-        // Step transition animation
-        binding.onboardingLayout.alpha = 0f
-        binding.onboardingLayout.animate().alpha(1f).setDuration(250).start()
+        // Subtle slide-up + fade on copy rather than flashing the entire card
+        val slideOffset = 10.dpToPx().toFloat()
+        listOf(binding.onboardingTitle, binding.onboardingBody).forEach { view ->
+            view.animate().cancel()
+            view.alpha = 0f
+            view.translationY = slideOffset
+            view.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(260L)
+                .start()
+        }
 
-        // Real launcher icon on every step. A theme tint turns the opaque icon into a blank square.
-        binding.onboardingIcon.imageTintList = null
-        step.iconRes?.let { binding.onboardingIcon.setImageResource(it) }
+        // Per-step icon: untinted launcher icon on Welcome, primaryColor-tinted vector on feature steps
+        val iconRes = step.iconRes ?: R.mipmap.ic_launcher
+        binding.onboardingIcon.setImageResource(iconRes)
+        binding.onboardingIcon.imageTintList = if (iconRes == R.mipmap.ic_launcher) {
+            null
+        } else {
+            android.content.res.ColorStateList.valueOf(getColorFromAttr(R.attr.primaryColor))
+        }
 
-        // Progress + counter
-        binding.onboardingProgress?.progress = (current * 100) / total
+        // Smooth animated progress + counter
+        val targetProgress = (current * 100) / total
+        binding.onboardingProgress?.let { bar ->
+            android.animation.ObjectAnimator.ofInt(bar, "progress", bar.progress, targetProgress).apply {
+                duration = 320L
+                start()
+            }
+        }
         binding.onboardingStepCounter?.text = "$current / $total"
 
         // Title and Body
@@ -641,14 +680,15 @@ class MainActivity : AppCompatActivity() {
         binding.onboardingBody.visibility = if (bodyText.isBlank()) View.GONE else View.VISIBLE
         val hintText = getString(step.actionHintRes)
         binding.onboardingActionHint.text = hintText
-        
-        // Dot indicators
+
+        // Morphing capsule pill indicators
         updateOnboardingDots(stepIndex, total)
 
         binding.btnOnboardingBack.isEnabled = stepIndex > 0
         binding.btnOnboardingBack.alpha = if (stepIndex > 0) 1f else 0.35f
         val isLauncherStep = step.requiredAction == OnboardingAction.SET_DEFAULT_LAUNCHER
         val isSettingsStep = isSettingsTargetStep(step.requiredAction)
+        val isOpenSettingsStep = step.requiredAction == OnboardingAction.OPEN_SETTINGS
         val isDrawerStep = step.requiredAction == OnboardingAction.SEARCH_APPS || step.requiredAction == OnboardingAction.OPEN_APP_DRAWER
         val isAlreadyDefault = isLauncherStep && isSukunDefault(this)
 
@@ -658,7 +698,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         binding.onboardingBody.visibility = View.VISIBLE
-        val showPrimary = step.isWelcome || isLauncherStep || isSettingsStep || isDrawerStep
+        val showPrimary = step.isWelcome || isLauncherStep || isSettingsStep || isDrawerStep || isOpenSettingsStep
         binding.btnOnboardingPrimary.visibility = if (showPrimary) View.VISIBLE else View.GONE
         binding.btnOnboardingPrimary.setText(
             when {
@@ -684,16 +724,21 @@ class MainActivity : AppCompatActivity() {
     private fun updateOnboardingDots(selectedIndex: Int, total: Int) {
         val container = binding.onboardingDots
         container.removeAllViews()
-        val dotSize = 6.dpToPx()
+        val dotHeight = 6.dpToPx()
+        val activeWidth = 22.dpToPx()
         val margin = 4.dpToPx()
-        
+
         for (i in 0 until total) {
             val dot = View(this)
-            val params = LinearLayout.LayoutParams(dotSize, dotSize)
+            val isSelected = i == selectedIndex
+            val params = LinearLayout.LayoutParams(
+                if (isSelected) activeWidth else dotHeight,
+                dotHeight,
+            )
             params.setMargins(margin, 0, margin, 0)
             dot.layoutParams = params
             dot.setBackgroundResource(
-                if (i == selectedIndex) R.drawable.bg_onboarding_dot_selected 
+                if (isSelected) R.drawable.bg_onboarding_dot_selected
                 else R.drawable.bg_onboarding_dot_unselected
             )
             container.addView(dot)
@@ -738,11 +783,12 @@ class MainActivity : AppCompatActivity() {
     private fun restoreOnboardingTourUi() {
         if (!viewModel.isOnboardingActive()) return
         try {
-            binding.onboardingLayout.visibility = View.VISIBLE
-            updateOnboardingPanel(viewModel.onboardingStepIndex.value ?: 0)
-            syncOnboardingNavigation(viewModel.onboardingStepIndex.value ?: 0)
-            if (navController.currentDestination?.id == R.id.mainFragment) {
-                viewModel.refreshHome.postValue(false)
+            binding.onboardingLayout.visibility = View.GONE
+            binding.onboardingSpotlight.clear()
+            if (appTourController?.isShowing() != true) {
+                appTourController?.show()
+            } else {
+                appTourController?.refreshDefaultLauncherState()
             }
         } catch (e: Exception) {
             android.util.Log.w("Sukun", "Failed to restore onboarding UI", e)
@@ -1025,7 +1071,7 @@ class MainActivity : AppCompatActivity() {
         prefs.deferredLocationPromptPending = false
         // The user may have set this up themselves in Settings since setup.
         if (hasWeatherLocationPermission() || prefs.showWeatherOnHome || prefs.showPrayerOnHome) return
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.deferred_location_title)
             .setMessage(R.string.deferred_location_message)
             .setPositiveButton(R.string.deferred_location_allow) { _, _ ->
@@ -1033,7 +1079,10 @@ class MainActivity : AppCompatActivity() {
                 requestLocationPermission()
             }
             .setNegativeButton(R.string.not_now, null)
-            .show()
+            .create()
+        dialog.setOnDismissListener { activeDialogs.remove(dialog) }
+        activeDialogs.add(dialog)
+        dialog.show()
     }
 
     private fun startForegroundSession() {
@@ -1088,13 +1137,18 @@ class MainActivity : AppCompatActivity() {
             return
         }
         FeatureNudge.markShown(prefs, kind)
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(kind.titleRes)
             .setMessage(kind.messageRes)
             .setPositiveButton(kind.actionRes) { _, _ -> applyFeatureNudge(kind) }
             .setNegativeButton(kind.dismissRes, null)
-            .setOnDismissListener { featureNudgeDialogShowing = false }
-            .show()
+            .create()
+        dialog.setOnDismissListener {
+            activeDialogs.remove(dialog)
+            featureNudgeDialogShowing = false
+        }
+        activeDialogs.add(dialog)
+        dialog.show()
     }
 
     private fun applyFeatureNudge(kind: FeatureNudge.Kind) {
@@ -1261,7 +1315,15 @@ class MainActivity : AppCompatActivity() {
             prefs.ambientThemeDark = dark
             AppCompatDelegate.setDefaultNightMode(nightMode)
             applyLauncherBrightnessForTheme()
-            if (isResumed && !isRecreating) {
+            val onHome = ::navController.isInitialized &&
+                navController.currentDestination?.id == R.id.mainFragment
+            val hasBlockingOverlay = activeDialogs.isNotEmpty() ||
+                driveRestoreDialogShowing ||
+                firstRunSetupShowing ||
+                trialReminderDialogShowing ||
+                featureNudgeDialogShowing ||
+                viewModel.isOnboardingActive()
+            if (isResumed && !isRecreating && onHome && !hasBlockingOverlay) {
                 isRecreating = true
                 safeRecreate()
             }
@@ -1269,23 +1331,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun showUpgradeDialog() {
-        if (prefs.isProUser) {
-            showToast(R.string.premium_already_active)
-            return
-        }
-        val message = if (PremiumAccess.trialExpired(prefs)) {
-            getString(R.string.premium_trial_ended) + "\n\n" + getString(R.string.premium_feature_requires_upgrade)
-        } else {
-            getString(R.string.premium_feature_requires_upgrade)
-        }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.go_premium)
-            .setMessage(message)
-            .setPositiveButton(R.string.upgrade_to_premium) { _, _ ->
-                premiumBillingManager?.launchPremiumPurchase()
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        val dialog = sukun.minimalist.app.launcher.com.ui.SettingsDialogsHelper.showProValueDialog(
+            context = this,
+            prefs = prefs,
+            onUpgrade = { premiumBillingManager?.launchPremiumPurchase() },
+        )
+        dialog.setOnDismissListener { activeDialogs.remove(dialog) }
+        activeDialogs.add(dialog)
     }
 
     /** Dismiss sheets/dialogs and recreate on the next frame to avoid WindowManager DeadObjectException on MIUI. */
@@ -1293,6 +1345,8 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         isRecreating = true
         dismissOverlayDialogs()
+        appTourController?.dismiss()
+        appTourController = null
         window?.decorView?.post {
             if (!isFinishing && !isDestroyed) {
                 recreate()
@@ -1304,6 +1358,8 @@ class MainActivity : AppCompatActivity() {
     fun restartAfterSettingsImport() {
         if (isFinishing || isDestroyed) return
         dismissOverlayDialogs()
+        appTourController?.dismiss()
+        appTourController = null
         viewModelStore.clear()
         safeRecreate()
     }
@@ -1312,6 +1368,13 @@ class MainActivity : AppCompatActivity() {
         driveRestoreDialogShowing = false
         trialReminderDialogShowing = false
         featureNudgeDialogShowing = false
+        activeDialogs.toList().forEach { dialog ->
+            try {
+                if (dialog.isShowing) dialog.dismiss()
+            } catch (_: Exception) {
+            }
+        }
+        activeDialogs.clear()
         supportFragmentManager.fragments.forEach { fragment ->
             dismissDialogFragments(fragment)
         }
@@ -1339,15 +1402,20 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         trialReminderDialogShowing = true
         TrialReminder.markShown(prefs, slot)
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.premium_trial_reminder_title)
             .setMessage(trialReminderMessage(slot))
             .setPositiveButton(R.string.upgrade_to_premium) { _, _ ->
                 premiumBillingManager?.launchPremiumPurchase()
             }
             .setNegativeButton(R.string.maybe_later, null)
-            .setOnDismissListener { trialReminderDialogShowing = false }
-            .show()
+            .create()
+        dialog.setOnDismissListener {
+            activeDialogs.remove(dialog)
+            trialReminderDialogShowing = false
+        }
+        activeDialogs.add(dialog)
+        dialog.show()
     }
 
     private fun trialReminderMessage(slot: TrialReminder.Slot): String {
@@ -1405,17 +1473,22 @@ class MainActivity : AppCompatActivity() {
         premiumBillingManager = PremiumBillingManager(this, prefs).also { manager ->
             manager.onPremiumStatusChanged = {
                 setupAmbientThemeController()
-                supportFragmentManager.fragments
-                    .filterIsInstance<SettingsFragment>()
-                    .forEach { it.onPremiumStatusChanged() }
+                viewModel.premiumStatusChanged.call()
             }
             manager.start()
         }
     }
 
     override fun onDestroy() {
+        timerJob?.cancel()
+        timerJob = null
         firstRunIntroJob?.cancel()
         firstRunIntroJob = null
+        dismissOverlayDialogs()
+        appTourController?.dismiss()
+        appTourController = null
+        syncDirtyListener?.let { prefs.unregisterSyncDirtyListener(it) }
+        syncDirtyListener = null
         premiumBillingManager?.endConnection()
         premiumBillingManager = null
         ambientThemeController?.stop()

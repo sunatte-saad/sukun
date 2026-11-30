@@ -8,10 +8,9 @@
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginVertical="8dp"
         android:clipChildren="false"
         android:clipToPadding="false"
-        android:fadingEdgeLength="48dp"
+        android:fadingEdgeLength="32dp"
         android:overScrollMode="never"
         android:requiresFadingEdge="vertical"
         android:scrollbars="none">
@@ -22,103 +21,351 @@
             android:clipChildren="false"
             android:clipToPadding="false"
             android:orientation="vertical"
-            android:paddingVertical="64dp">
+            android:paddingHorizontal="16dp"
+            android:paddingTop="64dp"
+            android:paddingBottom="96dp">
 
+            <!-- Header -->
+            <TextView
+                style="@style/TextLarge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginBottom="16dp"
+                android:text="@string/screen_time_analytics"
+                android:textColor="?attr/primaryColor"
+                android:textSize="26sp" />
+
+            <!-- NO PERMISSION -->
             <LinearLayout
+                android:id="@+id/noPermissionContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginHorizontal="12dp"
                 android:background="@drawable/rounded_rect_shade_color"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:padding="18dp"
+                android:visibility="gone"
+                tools:visibility="gone">
 
-                <TextView
-                    style="@style/TextLarge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginTop="8dp"
-                    android:layout_marginBottom="12dp"
-                    android:text="@string/screen_time_analytics"
-                    android:textColor="?attr/primaryColor" />
-
-                <!-- NO PERMISSION -->
                 <TextView
                     android:id="@+id/tvNoPermission"
                     style="@style/TextSmall"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginBottom="8dp"
+                    android:lineSpacingExtra="4dp"
                     android:paddingVertical="4dp"
                     android:text="@string/screen_time_no_permission"
+                    android:textColor="?attr/primaryColorTrans80" />
+
+                <TextView
+                    android:id="@+id/btnGrantUsageAccess"
+                    style="@style/TextSmallBold"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_dialog_primary_button"
+                    android:gravity="center"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="13dp"
+                    android:text="@string/enable"
+                    android:textColor="?attr/primaryInverseColor" />
+
+            </LinearLayout>
+
+            <!-- STATS CONTAINER -->
+            <LinearLayout
+                android:id="@+id/statsContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- TODAY HERO CARD -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/rounded_rect_shade_color"
+                    android:orientation="vertical"
+                    android:padding="18dp">
+
+                    <TextView
+                        style="@style/TextSmallBold"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:alpha="0.6"
+                        android:letterSpacing="0.08"
+                        android:text="@string/screen_time_today_label"
+                        android:textAllCaps="true"
+                        android:textColor="?attr/primaryColor"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/tvTodayTotal"
+                        style="@style/TextLarge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textColor="?attr/primaryColor"
+                        android:textSize="30sp"
+                        tools:text="2h 45m" />
+
+                    <TextView
+                        android:id="@+id/tvTodayDelta"
+                        style="@style/TextSmall"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:alpha="0.65"
+                        android:textColor="?attr/primaryColor"
+                        android:textSize="13sp"
+                        tools:text="Below 7-day avg (3h 10m)" />
+                </LinearLayout>
+
+                <!-- SUMMARY METRIC TILES -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/rounded_rect_shade_color"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            style="@style/TextSmallBold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:alpha="0.6"
+                            android:letterSpacing="0.06"
+                            android:text="7-DAY AVG"
+                            android:textAllCaps="true"
+                            android:textColor="?attr/primaryColor"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/tvWeekAvgValue"
+                            style="@style/TextLarge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:maxLines="1"
+                            android:textColor="?attr/primaryColor"
+                            android:textSize="24sp"
+                            tools:text="2h 10m" />
+
+                        <TextView
+                            android:id="@+id/tvWeekAvgSub"
+                            style="@style/TextSmall"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:alpha="0.65"
+                            android:text="Past 7 days"
+                            android:textColor="?attr/primaryColor"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/rounded_rect_shade_color"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:id="@+id/tvMonthTileLabel"
+                            style="@style/TextSmallBold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:alpha="0.6"
+                            android:letterSpacing="0.06"
+                            android:textAllCaps="true"
+                            android:textColor="?attr/primaryColor"
+                            android:textSize="11sp"
+                            tools:text="NOVEMBER" />
+
+                        <TextView
+                            android:id="@+id/tvMonthTotalValue"
+                            style="@style/TextLarge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:maxLines="1"
+                            android:textColor="?attr/primaryColor"
+                            android:textSize="24sp"
+                            tools:text="54h 20m" />
+
+                        <TextView
+                            android:id="@+id/tvMonthAvgSub"
+                            style="@style/TextSmall"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:alpha="0.65"
+                            android:textColor="?attr/primaryColor"
+                            android:textSize="12sp"
+                            tools:text="Avg 2h 42m/day" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- USAGE INSIGHT & ADVICE CARD -->
+                <LinearLayout
+                    android:id="@+id/usageAdviceCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/rounded_rect_shade_color"
+                    android:orientation="vertical"
+                    android:padding="18dp"
                     android:visibility="gone"
-                    tools:visibility="gone" />
+                    tools:visibility="visible">
 
-                <!-- TODAY -->
-                <TextView
-                    style="@style/TextSmall"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:paddingVertical="4dp"
-                    android:text="@string/screen_time_today_label"
-                    android:textColor="?attr/primaryColor" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/tvTodayStats"
-                    style="@style/TextSmallBold"
+                        <TextView
+                            style="@style/TextSmallBold"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:alpha="0.6"
+                            android:letterSpacing="0.08"
+                            android:text="USAGE INSIGHT"
+                            android:textAllCaps="true"
+                            android:textColor="?attr/primaryColor"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/tvUsagePatternBadge"
+                            style="@style/TextSmallBold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_chip_unselected"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:textColor="?attr/primaryColor"
+                            android:textSize="11sp"
+                            tools:text="Social Heavy" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvUsageAdviceTitle"
+                        style="@style/TextLarge"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textColor="?attr/primaryColor"
+                        android:textSize="17sp"
+                        tools:text="Most of your time went to social feeds" />
+
+                    <TextView
+                        android:id="@+id/tvUsageAdviceBody"
+                        style="@style/TextSmall"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:alpha="0.8"
+                        android:lineSpacingExtra="3dp"
+                        android:textColor="?attr/primaryColor"
+                        android:textSize="13sp"
+                        tools:text="Try enabling Mindful Morning or setting a daily App Limit on your top social app." />
+
+                    <LinearLayout
+                        android:id="@+id/usageCategoriesContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
+                <!-- TOP APPS WITH 1-TAP APP LIMIT -->
+                <LinearLayout
+                    android:id="@+id/topAppsCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginBottom="16dp"
-                    android:fontFamily="monospace"
-                    android:paddingVertical="4dp"
-                    tools:text="Total  2h 45m" />
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/rounded_rect_shade_color"
+                    android:orientation="vertical"
+                    android:padding="18dp"
+                    android:visibility="gone"
+                    tools:visibility="visible">
 
-                <!-- LAST 7 DAYS -->
-                <TextView
-                    android:id="@+id/tvWeekHeader"
-                    style="@style/TextSmall"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:paddingVertical="4dp"
-                    android:textColor="?attr/primaryColor"
-                    tools:text="Last 7 Days" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/tvWeekStats"
-                    style="@style/TextSmallBold"
+                        <TextView
+                            style="@style/TextSmallBold"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:alpha="0.6"
+                            android:letterSpacing="0.08"
+                            android:text="MOST USED APPS"
+                            android:textAllCaps="true"
+                            android:textColor="?attr/primaryColor"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            style="@style/TextSmall"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:alpha="0.55"
+                            android:text="Tap to set limit"
+                            android:textColor="?attr/primaryColor"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/topAppsContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
+                <!-- LAST 7 DAYS VISUAL BREAKDOWN CARD -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginBottom="16dp"
-                    android:fontFamily="monospace"
-                    android:paddingVertical="4dp"
-                    tools:text="Mon  20 Jun  1h 30m\nTue  21 Jun  2h 10m\nToday       2h 45m\n\nAvg  2h 8m" />
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/rounded_rect_shade_color"
+                    android:orientation="vertical"
+                    android:padding="18dp">
 
-                <!-- THIS MONTH -->
-                <TextView
-                    android:id="@+id/tvMonthHeader"
-                    style="@style/TextSmall"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:paddingVertical="4dp"
-                    android:textColor="?attr/primaryColor"
-                    tools:text="June 2026" />
+                    <TextView
+                        android:id="@+id/tvWeekHeader"
+                        style="@style/TextSmallBold"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:alpha="0.6"
+                        android:letterSpacing="0.08"
+                        android:text="@string/screen_time_last_7_days"
+                        android:textAllCaps="true"
+                        android:textColor="?attr/primaryColor"
+                        android:textSize="12sp" />
 
-                <TextView
-                    android:id="@+id/tvMonthStats"
-                    style="@style/TextSmallBold"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginBottom="8dp"
-                    android:fontFamily="monospace"
-                    android:paddingVertical="4dp"
-                    tools:text="Total  54h 20m\nAvg    2h 42m" />
+                    <LinearLayout
+                        android:id="@+id/weekBreakdownContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
 
             </LinearLayout>
 

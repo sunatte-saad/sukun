@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:padding="20dp">
@@ -8,89 +9,241 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/rounded_rect_dialog"
-        android:elevation="8dp"
+        android:elevation="12dp"
         android:orientation="vertical"
-        android:paddingVertical="8dp">
+        android:padding="24dp">
 
-        <TextView
-            style="@style/TextSmallBold"
+        <!-- Header + Today Stats Badge -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="24dp"
-            android:paddingTop="16dp"
-            android:paddingBottom="4dp"
-            android:text="@string/focus_mode_duration_prompt"
-            android:textColor="?attr/primaryColor" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
+            <TextView
+                style="@style/TextLarge"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:includeFontPadding="false"
+                android:text="@string/focus_mode"
+                android:textColor="?attr/primaryColor"
+                android:textSize="21sp" />
+
+            <TextView
+                android:id="@+id/tvFocusSheetStatsBadge"
+                style="@style/TextSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_chip_unselected"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
+                android:textColor="?attr/primaryColorTrans80"
+                android:textSize="11sp"
+                android:visibility="gone"
+                tools:text="Today 30m"
+                tools:visibility="visible" />
+        </LinearLayout>
+
+        <!-- Live Duration + Exact End Time Preview -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_dialog_option_row"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingVertical="14dp">
+
+            <TextView
+                android:id="@+id/tvFocusSelectedDuration"
+                style="@style/TextLarge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="?attr/primaryColor"
+                android:textSize="26sp"
+                tools:text="30 min" />
+
+            <TextView
+                android:id="@+id/tvFocusUntilTime"
+                style="@style/TextSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:textColor="?attr/primaryColorTrans50"
+                android:textSize="12.5sp"
+                tools:text="Until 11:58 PM" />
+        </LinearLayout>
+
+        <!-- Tactile Duration Chips -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/focusDuration15m"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip_unselected"
+                android:gravity="center"
+                android:text="15m"
+                android:textSize="12.5sp" />
+
+            <TextView
+                android:id="@+id/focusDuration30m"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginHorizontal="2dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip_unselected"
+                android:gravity="center"
+                android:text="30m"
+                android:textSize="12.5sp" />
+
+            <TextView
+                android:id="@+id/focusDuration1h"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginHorizontal="2dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip_unselected"
+                android:gravity="center"
+                android:text="1h"
+                android:textSize="12.5sp" />
+
+            <TextView
+                android:id="@+id/focusDuration2h"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginHorizontal="2dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip_unselected"
+                android:gravity="center"
+                android:text="2h"
+                android:textSize="12.5sp" />
+
+            <TextView
+                android:id="@+id/focusDurationCustom"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1.2"
+                android:background="@drawable/bg_chip_unselected"
+                android:gravity="center"
+                android:text="@string/custom"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Inline Custom Minutes Stepper -->
+        <LinearLayout
+            android:id="@+id/focusCustomStepperRow"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_dialog_input"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <TextView
+                style="@style/TextSmall"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Custom length"
+                android:textColor="?attr/primaryColorTrans80"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/btnFocusCustomMinus"
+                style="@style/TextLarge"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="−"
+                android:textColor="?attr/primaryColor"
+                android:textSize="20sp" />
+
+            <TextView
+                android:id="@+id/tvFocusCustomValue"
+                style="@style/TextSmallBold"
+                android:layout_width="64dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textColor="?attr/primaryColor"
+                android:textSize="14sp"
+                tools:text="45 min" />
+
+            <TextView
+                android:id="@+id/btnFocusCustomPlus"
+                style="@style/TextLarge"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="+"
+                android:textColor="?attr/primaryColor"
+                android:textSize="20sp" />
+        </LinearLayout>
+
+        <!-- Clear Scope Summary -->
         <TextView
+            android:id="@+id/tvFocusScopeSummary"
             style="@style/TextSmall"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="24dp"
-            android:paddingBottom="8dp"
-            android:text="@string/focus_mode_duration_prompt_subtitle"
-            android:textColor="?attr/primaryColorTrans80"
-            android:visibility="gone" />
+            android:layout_marginTop="14dp"
+            android:gravity="center"
+            android:lineSpacingExtra="2dp"
+            android:textColor="?attr/primaryColorTrans50"
+            android:textSize="12sp"
+            tools:text="Allows your 4 Home apps, Clock, Calendar &amp; Calls. Tap the Focus pill anytime to end early." />
 
-        <TextView
-            android:id="@+id/focusDuration15m"
-            style="@style/TextSmallBold"
+        <!-- Intentional 2-Step Action Footer -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="24dp"
-            android:paddingVertical="14dp"
-            android:text="@string/focus_15m"
-            android:textColor="?attr/primaryColor" />
+            android:layout_marginTop="18dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/focusDuration30m"
-            style="@style/TextSmallBold"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="24dp"
-            android:paddingVertical="14dp"
-            android:text="@string/focus_30m"
-            android:textColor="?attr/primaryColor" />
+            <TextView
+                android:id="@+id/focusDurationCancel"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_dialog_secondary_button"
+                android:gravity="center"
+                android:text="@string/cancel"
+                android:textColor="?attr/primaryColorTrans80" />
 
-        <TextView
-            android:id="@+id/focusDuration1h"
-            style="@style/TextSmallBold"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="24dp"
-            android:paddingVertical="14dp"
-            android:text="@string/focus_1h"
-            android:textColor="?attr/primaryColor" />
-
-        <TextView
-            android:id="@+id/focusDuration2h"
-            style="@style/TextSmallBold"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="24dp"
-            android:paddingVertical="14dp"
-            android:text="@string/focus_2h"
-            android:textColor="?attr/primaryColor" />
-
-        <TextView
-            android:id="@+id/focusDurationCustom"
-            style="@style/TextSmallBold"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="24dp"
-            android:paddingVertical="14dp"
-            android:text="@string/custom"
-            android:textColor="?attr/primaryColor" />
-
-        <TextView
-            android:id="@+id/focusDurationCancel"
-            style="@style/TextSmall"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="24dp"
-            android:paddingVertical="14dp"
-            android:text="@string/cancel"
-            android:textColor="?attr/primaryColorTrans80" />
+            <TextView
+                android:id="@+id/focusDurationStart"
+                style="@style/TextSmallBold"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1.4"
+                android:background="@drawable/bg_dialog_primary_button"
+                android:gravity="center"
+                android:text="Start Focus"
+                android:textColor="?attr/primaryInverseColor" />
+        </LinearLayout>
 
     </LinearLayout>
 

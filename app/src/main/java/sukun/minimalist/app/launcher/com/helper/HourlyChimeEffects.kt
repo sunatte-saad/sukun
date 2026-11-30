@@ -24,14 +24,15 @@ import sukun.minimalist.app.launcher.com.R
 import sukun.minimalist.app.launcher.com.data.Constants
 import sukun.minimalist.app.launcher.com.data.Prefs
 import java.util.Calendar
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Shared hourly-chime effects used by the alarm receiver and Settings previews. */
 object HourlyChimeEffects {
 
     private const val CHIME_MAX_PLAYBACK_MS = 2500L
     private const val FLASH_SEQUENCE_MS = 1400L
-    private val playbackThread = HandlerThread("sukun-hourly-chime").apply { start() }
-    private val playbackHandler = Handler(playbackThread.looper)
+    private val playbackThread by lazy { HandlerThread("sukun-hourly-chime").apply { start() } }
+    private val playbackHandler by lazy { Handler(playbackThread.looper) }
 
     fun holdMsForStyle(style: String): Long = when (style) {
         Constants.ChimeStyle.FLASH -> FLASH_SEQUENCE_MS + 300L
@@ -249,10 +250,9 @@ object HourlyChimeEffects {
                     .build()
             )
             player.setDataSource(context, uri)
-            var released = false
+            val released = AtomicBoolean(false)
             fun releasePlayer() {
-                if (released) return
-                released = true
+                if (!released.compareAndSet(false, true)) return
                 try {
                     if (player.isPlaying) player.stop()
                 } catch (_: Exception) {
@@ -264,8 +264,7 @@ object HourlyChimeEffects {
             }
             player.setOnCompletionListener { releasePlayer() }
             player.setOnErrorListener { mediaPlayer, _, _ ->
-                if (!released) {
-                    released = true
+                if (released.compareAndSet(false, true)) {
                     try {
                         mediaPlayer.release()
                     } catch (_: Exception) {
@@ -305,10 +304,9 @@ object HourlyChimeEffects {
                 )
                 player.setDataSource(it.fileDescriptor, it.startOffset, it.length)
             }
-            var released = false
+            val released = AtomicBoolean(false)
             fun releasePlayer() {
-                if (released) return
-                released = true
+                if (!released.compareAndSet(false, true)) return
                 try {
                     if (player.isPlaying) player.stop()
                 } catch (_: Exception) {
@@ -320,8 +318,7 @@ object HourlyChimeEffects {
             }
             player.setOnCompletionListener { releasePlayer() }
             player.setOnErrorListener { mediaPlayer, _, _ ->
-                if (!released) {
-                    released = true
+                if (released.compareAndSet(false, true)) {
                     try {
                         mediaPlayer.release()
                     } catch (_: Exception) {
@@ -348,21 +345,33 @@ object HourlyChimeEffects {
     }
 
     private fun playFallbackTone(audioManager: AudioManager?) {
+        var toneGen: ToneGenerator? = null
         try {
             val stream = if (audioManager?.ringerMode == AudioManager.RINGER_MODE_VIBRATE) {
                 AudioManager.STREAM_NOTIFICATION
             } else {
                 AudioManager.STREAM_ALARM
             }
-            val toneGen = ToneGenerator(stream, 85)
+            toneGen = ToneGenerator(stream, 85)
             toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+            val createdToneGen = toneGen
             Handler(Looper.getMainLooper()).postDelayed({
-                toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+                try {
+                    createdToneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+                } catch (_: Exception) {
+                }
                 Handler(Looper.getMainLooper()).postDelayed({
-                    toneGen.release()
+                    try {
+                        createdToneGen.release()
+                    } catch (_: Exception) {
+                    }
                 }, 350)
             }, 300)
         } catch (_: Exception) {
+            try {
+                toneGen?.release()
+            } catch (_: Exception) {
+            }
         }
     }
 }

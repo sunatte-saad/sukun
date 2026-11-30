@@ -3,18 +3,18 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:animateLayoutChanges="true">
+    android:layout_height="wrap_content">
 
     <LinearLayout
         android:id="@+id/appRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="?attr/selectableItemBackground"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="20dp"
         android:paddingEnd="36dp"
-        android:paddingVertical="8dp">
+        android:paddingVertical="10dp">
 
         <ImageView
             android:id="@+id/appIcon"
@@ -34,6 +34,22 @@
             android:maxLines="1"
             android:textColor="?attr/primaryColor"
             tools:text="@string/app" />
+
+        <TextView
+            android:id="@+id/tvAppLimitBadge"
+            style="@style/TextSmall"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:alpha="0.72"
+            android:background="@drawable/bg_chip_unselected"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="3dp"
+            android:textColor="?attr/primaryColor"
+            android:textSize="11sp"
+            android:visibility="gone"
+            tools:text="30m"
+            tools:visibility="visible" />
     </LinearLayout>
 
     <ImageView
@@ -52,12 +68,14 @@
         android:id="@+id/appHideLayout"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginVertical="1dp"
-        android:animateLayoutChanges="true"
-        android:background="?attr/primaryInverseColor"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginVertical="2dp"
+        android:background="@drawable/rounded_rect_dialog"
         android:clickable="true"
+        android:elevation="6dp"
         android:focusable="true"
         android:gravity="end|center_vertical"
+        android:paddingHorizontal="4dp"
         android:visibility="gone"
         tools:visibility="visible">
 
@@ -169,12 +187,15 @@
         android:id="@+id/renameLayout"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:animateLayoutChanges="true"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginVertical="2dp"
         android:clickable="true"
+        android:elevation="6dp"
         android:focusable="true"
         android:gravity="end|center_vertical"
-        android:background="?attr/primaryInverseColor"
+        android:background="@drawable/rounded_rect_dialog"
         android:orientation="horizontal"
+        android:paddingEnd="8dp"
         android:visibility="gone"
         tools:visibility="gone">
 

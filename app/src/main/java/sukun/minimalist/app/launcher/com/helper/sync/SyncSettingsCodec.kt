@@ -54,6 +54,10 @@ object SyncSettingsCodec {
         BoolKey("dw", { it.dailyWallpaper }, { p, v -> p.dailyWallpaper = v }),
         BoolKey("ask", { it.autoShowKeyboard }, { p, v -> p.autoShowKeyboard = v }),
         BoolKey("mmh", { it.mindfulMorningHard }, { p, v -> p.mindfulMorningHard = v }),
+        BoolKey("pch", { it.showPrayerCheckerOnHome }, { p, v -> p.showPrayerCheckerOnHome = v }),
+        BoolKey("mci", { it.monochromeIcons }, { p, v -> p.monochromeIcons = v }),
+        BoolKey("fnl", { it.focusModeLockNotifications }, { p, v -> p.focusModeLockNotifications = v }),
+        BoolKey("fhs", { it.focusModeHideStatusBar }, { p, v -> p.focusModeHideStatusBar = v }),
     )
 
     private val intKeys = listOf(
@@ -100,12 +104,17 @@ object SyncSettingsCodec {
         StringKey("stau", { it.screenTimeAppUser }, { p, v -> p.screenTimeAppUser = v }),
         StringKey("dnl", { it.dailyNotesList }, { p, v -> p.dailyNotesList = v }),
         StringKey("tij", { it.todoItemsJson }, { p, v -> p.todoItemsJson = v }),
+        StringKey("fnt", { it.appFont }, { p, v -> p.appFont = v }),
+        StringKey("dim", { it.dailyInspirationMode }, { p, v -> p.dailyInspirationMode = v }),
+        StringKey("pcm", { it.prayerCalcMethod }, { p, v -> p.prayerCalcMethod = v }),
+        StringKey("pmd", { it.prayerMadhab }, { p, v -> p.prayerMadhab = v }),
+        StringKey("sin", { it.savedInspirationsJson }, { p, v -> p.savedInspirationsJson = v }),
     )
 
     fun encode(prefs: Prefs): JSONObject {
         val obj = JSONObject()
         boolKeys.forEach { key ->
-            if (key.read(prefs)) obj.put(key.short, 1)
+            obj.put(key.short, if (key.read(prefs)) 1 else 0)
         }
         intKeys.forEach { key ->
             obj.put(key.short, key.read(prefs))
@@ -126,7 +135,7 @@ object SyncSettingsCodec {
     fun decode(prefs: Prefs, obj: JSONObject?) {
         if (obj == null) return
         boolKeys.forEach { key ->
-            if (obj.has(key.short)) key.write(prefs, obj.optInt(key.short) == 1)
+            key.write(prefs, obj.optInt(key.short, 0) == 1)
         }
         intKeys.forEach { key ->
             if (obj.has(key.short)) key.write(prefs, obj.optInt(key.short))

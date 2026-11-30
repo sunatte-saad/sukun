@@ -8,16 +8,17 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/rounded_rect_dialog"
-        android:elevation="8dp"
+        android:elevation="12dp"
         android:orientation="vertical"
         android:padding="24dp">
 
         <TextView
-            style="@style/TextSmallBold"
+            style="@style/TextLarge"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/focus_mode"
-            android:textColor="?attr/primaryColor" />
+            android:textColor="?attr/primaryColor"
+            android:textSize="20sp" />
 
         <TextView
             style="@style/TextSmall"
@@ -33,9 +34,12 @@
             style="@style/TextSmallBold"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:paddingVertical="12dp"
+            android:layout_marginTop="22dp"
+            android:background="@drawable/bg_dialog_primary_button"
+            android:gravity="center"
+            android:minHeight="48dp"
+            android:paddingVertical="13dp"
             android:text="@string/focus_intro_continue"
-            android:textColor="?attr/primaryColor" />
+            android:textColor="?attr/primaryInverseColor" />
     </LinearLayout>
 </FrameLayout>

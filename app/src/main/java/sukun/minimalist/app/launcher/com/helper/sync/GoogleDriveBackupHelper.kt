@@ -2,6 +2,8 @@ package sukun.minimalist.app.launcher.com.helper.sync
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import sukun.minimalist.app.launcher.com.helper.BackupHelper
 import java.io.BufferedReader
@@ -26,59 +28,62 @@ object GoogleDriveBackupHelper {
         val isFullFormat: Boolean,
     )
 
-    suspend fun download(context: Context, accessToken: String): RemoteBackup? {
-        return try {
-            val file = findBackupFile(accessToken) ?: return null
-            val fileId = file.optString("id").takeIf { it.isNotBlank() } ?: return null
-            val modifiedTime = parseDriveTime(file.optString("modifiedTime"))
-            val payload = downloadFileContent(accessToken, fileId) ?: return null
-            val updatedAt = maxOf(
-                modifiedTime,
-                runCatching {
-                    BackupHelper.backupUpdatedAt(JSONObject(payload))
-                }.getOrDefault(0L),
-            )
-            RemoteBackup(
-                updatedAt = updatedAt,
-                payloadJson = payload,
-                isFullFormat = BackupHelper.isFullBackupJson(payload),
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "download failed", e)
-            null
-        }
-    }
-
-    suspend fun upload(accessToken: String, root: JSONObject, updatedAt: Long): Boolean {
-        return try {
-            val payload = root.toString()
-            val existing = findBackupFile(accessToken)
-            val ok = if (existing != null) {
-                updateFileContent(accessToken, existing.getString("id"), payload)
-            } else {
-                createFile(accessToken, payload)
+    suspend fun download(context: Context, accessToken: String): RemoteBackup? =
+        withContext(Dispatchers.IO) {
+            try {
+                val file = findBackupFile(accessToken) ?: return@withContext null
+                val fileId = file.optString("id").takeIf { it.isNotBlank() } ?: return@withContext null
+                val modifiedTime = parseDriveTime(file.optString("modifiedTime"))
+                val payload = downloadFileContent(accessToken, fileId) ?: return@withContext null
+                val updatedAt = maxOf(
+                    modifiedTime,
+                    runCatching {
+                        BackupHelper.backupUpdatedAt(JSONObject(payload))
+                    }.getOrDefault(0L),
+                )
+                RemoteBackup(
+                    updatedAt = updatedAt,
+                    payloadJson = payload,
+                    isFullFormat = BackupHelper.isFullBackupJson(payload),
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "download failed", e)
+                null
             }
-            if (ok) Log.i(TAG, "upload ok updatedAt=$updatedAt")
-            ok
-        } catch (e: Exception) {
-            Log.e(TAG, "upload failed", e)
-            false
         }
-    }
 
-    suspend fun delete(accessToken: String): Boolean {
-        return try {
-            val existing = findBackupFile(accessToken) ?: return true
-            val fileId = existing.optString("id").takeIf { it.isNotBlank() } ?: return true
-            val url = "$DRIVE_API/files/$fileId"
-            val ok = driveDelete(accessToken, url)
-            if (ok) Log.i(TAG, "delete ok fileId=$fileId")
-            ok
-        } catch (e: Exception) {
-            Log.e(TAG, "delete failed", e)
-            false
+    suspend fun upload(accessToken: String, root: JSONObject, updatedAt: Long): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                val payload = root.toString()
+                val existing = findBackupFile(accessToken)
+                val ok = if (existing != null) {
+                    updateFileContent(accessToken, existing.getString("id"), payload)
+                } else {
+                    createFile(accessToken, payload)
+                }
+                if (ok) Log.i(TAG, "upload ok updatedAt=$updatedAt")
+                ok
+            } catch (e: Exception) {
+                Log.e(TAG, "upload failed", e)
+                false
+            }
         }
-    }
+
+    suspend fun delete(accessToken: String): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                val existing = findBackupFile(accessToken) ?: return@withContext true
+                val fileId = existing.optString("id").takeIf { it.isNotBlank() } ?: return@withContext true
+                val url = "$DRIVE_API/files/$fileId"
+                val ok = driveDelete(accessToken, url)
+                if (ok) Log.i(TAG, "delete ok fileId=$fileId")
+                ok
+            } catch (e: Exception) {
+                Log.e(TAG, "delete failed", e)
+                false
+            }
+        }
 
     private fun findBackupFile(accessToken: String): JSONObject? {
         val query = URLEncoder.encode(
@@ -171,10 +176,14 @@ object GoogleDriveBackupHelper {
         contentType: String,
     ): Boolean {
         val connection = openConnection(urlString, "PATCH", accessToken)
-        connection.setRequestProperty("Content-Type", contentType)
-        connection.doOutput = true
-        OutputStreamWriter(connection.outputStream, StandardCharsets.UTF_8).use { it.write(body) }
-        return connection.responseCode in 200..299
+        return try {
+            connection.setRequestProperty("Content-Type", contentType)
+            connection.doOutput = true
+            OutputStreamWriter(connection.outputStream, StandardCharsets.UTF_8).use { it.write(body) }
+            connection.responseCode in 200..299
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun driveDelete(accessToken: String, urlString: String): Boolean {

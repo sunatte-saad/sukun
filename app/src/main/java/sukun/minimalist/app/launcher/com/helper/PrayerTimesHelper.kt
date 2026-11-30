@@ -60,6 +60,8 @@ suspend fun refreshPrayerState(
         longitude = location.longitude.toDoubleOrNull() ?: return@withContext null,
         locationLabel = location.label,
         use24h = prefs.timeFormat24h,
+        calcMethod = prefs.prayerCalcMethod,
+        madhab = prefs.prayerMadhab,
     )
 
     prefs.prayerLatitude = location.latitude
@@ -72,6 +74,28 @@ suspend fun refreshPrayerState(
     prayerState
 }
 
+fun refreshPrayerStateFromCache(prefs: Prefs): PrayerState? {
+    if (!prefs.showPrayerOnHome) {
+        prefs.clearPrayerCache()
+        return null
+    }
+    val latitude = prefs.prayerLatitude.toDoubleOrNull() ?: return null
+    val longitude = prefs.prayerLongitude.toDoubleOrNull() ?: return null
+    val prayerState = calculatePrayerState(
+        latitude = latitude,
+        longitude = longitude,
+        locationLabel = prefs.prayerLocationLabel,
+        use24h = prefs.timeFormat24h,
+        calcMethod = prefs.prayerCalcMethod,
+        madhab = prefs.prayerMadhab,
+    )
+    prefs.prayerNextKey = prayerState.prayerKey
+    prefs.prayerNextAt = prayerState.prayerTimeMillis
+    prefs.prayerDisplayTime = prayerState.prayerTimeText
+    prefs.prayerLastUpdated = prayerState.updatedAt
+    return prayerState
+}
+
 fun PrayerState.isExpired(now: Long = System.currentTimeMillis()): Boolean {
     return prayerTimeMillis <= now
 }
@@ -82,6 +106,61 @@ fun PrayerState.getPrayerName(context: Context): String {
 
 fun getPrayerName(context: Context, prayerKey: String): String {
     return context.getString(prayerNameRes(prayerKey))
+}
+
+/**
+ * Returns today's start time (epoch millis) for each of the 5 daily prayers using saved
+ * coordinates via the local Adhan calculation, falling back to typical local hours if
+ * location has not been configured yet.
+ */
+fun getTodayPrayerStartMillis(prefs: Prefs, now: Date = Date()): Map<String, Long> {
+    val lat = prefs.prayerLatitude.toDoubleOrNull() ?: prefs.weatherLatitude.toDoubleOrNull()
+    val lon = prefs.prayerLongitude.toDoubleOrNull() ?: prefs.weatherLongitude.toDoubleOrNull()
+    if (lat != null && lon != null) {
+        return try {
+            val todayTimes = buildPrayerTimes(
+                Coordinates(lat, lon),
+                now,
+                prefs.prayerCalcMethod,
+                prefs.prayerMadhab,
+            )
+            mapOf(
+                Constants.Prayer.FAJR to todayTimes.fajr.time,
+                Constants.Prayer.DHUHR to todayTimes.dhuhr.time,
+                Constants.Prayer.ASR to todayTimes.asr.time,
+                Constants.Prayer.MAGHRIB to todayTimes.maghrib.time,
+                Constants.Prayer.ISHA to todayTimes.isha.time,
+            )
+        } catch (_: Exception) {
+            fallbackPrayerStartMillis(now)
+        }
+    }
+    return fallbackPrayerStartMillis(now)
+}
+
+fun formatPrayerClockTime(millis: Long, use24h: Boolean): String {
+    val pattern = if (use24h) "HH:mm" else "h:mm a"
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(millis))
+}
+
+private fun fallbackPrayerStartMillis(now: Date): Map<String, Long> {
+    fun at(hour: Int, minute: Int): Long {
+        val cal = java.util.Calendar.getInstance().apply {
+            time = now
+            set(java.util.Calendar.HOUR_OF_DAY, hour)
+            set(java.util.Calendar.MINUTE, minute)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        return cal.timeInMillis
+    }
+    return mapOf(
+        Constants.Prayer.FAJR to at(5, 0),
+        Constants.Prayer.DHUHR to at(12, 30),
+        Constants.Prayer.ASR to at(15, 30),
+        Constants.Prayer.MAGHRIB to at(18, 0),
+        Constants.Prayer.ISHA to at(19, 30),
+    )
 }
 
 fun PrayerState.toOverlayText(context: Context, now: Long = System.currentTimeMillis()): String {
@@ -179,7 +258,7 @@ private suspend fun reverseLookupByCity(
         val geocoder = Geocoder(context, Locale.getDefault())
         val address = geocoder.getFromLocationName(query, 1)?.firstOrNull() ?: return@withContext null
         PrayerLocationResult(
-            label = listOf(
+            label = listOfNotNull(
                 address.locality,
                 address.subAdminArea,
                 address.adminArea,
@@ -276,7 +355,7 @@ private suspend fun reverseGeocodePrayerLocation(
         val geocoder = Geocoder(context, Locale.getDefault())
         val address = geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull()
             ?: return@withContext null
-        listOf(
+        listOfNotNull(
             address.locality,
             address.subAdminArea,
             address.adminArea,
@@ -295,10 +374,12 @@ private fun calculatePrayerState(
     longitude: Double,
     locationLabel: String,
     use24h: Boolean,
+    calcMethod: String = "mwl",
+    madhab: String = "shafi",
 ): PrayerState {
     val coordinates = Coordinates(latitude, longitude)
     val now = Date()
-    val nextPrayer = findNextPrayer(coordinates, now)
+    val nextPrayer = findNextPrayer(coordinates, now, calcMethod, madhab)
     val pattern = if (use24h) "HH:mm" else "h:mm a"
     val formatter = SimpleDateFormat(pattern, Locale.getDefault())
     return PrayerState(
@@ -310,8 +391,13 @@ private fun calculatePrayerState(
     )
 }
 
-private fun findNextPrayer(coordinates: Coordinates, now: Date): Pair<String, Date> {
-    val todayTimes = buildPrayerTimes(coordinates, now)
+private fun findNextPrayer(
+    coordinates: Coordinates,
+    now: Date,
+    calcMethod: String,
+    madhab: String,
+): Pair<String, Date> {
+    val todayTimes = buildPrayerTimes(coordinates, now, calcMethod, madhab)
     val prayers = listOf(
         Constants.Prayer.FAJR to todayTimes.fajr,
         Constants.Prayer.DHUHR to todayTimes.dhuhr,
@@ -321,16 +407,25 @@ private fun findNextPrayer(coordinates: Coordinates, now: Date): Pair<String, Da
     )
     return prayers.firstOrNull { it.second.after(now) } ?: run {
         val tomorrow = Date(now.time + Constants.ONE_DAY_IN_MILLIS)
-        val tomorrowPrayerTimes = buildPrayerTimes(coordinates, tomorrow)
+        val tomorrowPrayerTimes = buildPrayerTimes(coordinates, tomorrow, calcMethod, madhab)
         Constants.Prayer.FAJR to tomorrowPrayerTimes.fajr
     }
 }
 
-private fun buildPrayerTimes(coordinates: Coordinates, date: Date): PrayerTimes {
-    val params = when (Constants.PrayerCalc.METHOD) {
+private fun buildPrayerTimes(
+    coordinates: Coordinates,
+    date: Date,
+    calcMethod: String = "mwl",
+    madhab: String = "shafi",
+): PrayerTimes {
+    val params = when (calcMethod) {
+        "karachi" -> CalculationMethod.KARACHI.parameters
+        "umm_al_qura" -> CalculationMethod.UMM_AL_QURA.parameters
+        "isna" -> CalculationMethod.NORTH_AMERICA.parameters
+        "egyptian" -> CalculationMethod.EGYPTIAN.parameters
         else -> CalculationMethod.MUSLIM_WORLD_LEAGUE.parameters
     }
-    params.madhab = when (Constants.PrayerCalc.MADHAB) {
+    params.madhab = when (madhab) {
         "hanafi" -> Madhab.HANAFI
         else -> Madhab.SHAFI
     }

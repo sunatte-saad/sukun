@@ -2,9 +2,11 @@ package sukun.minimalist.app.launcher.com.ui
 
 import android.content.Context
 import android.content.pm.LauncherApps
+import android.graphics.drawable.Drawable
 import android.os.UserHandle
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.LruCache
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -15,6 +17,13 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import sukun.minimalist.app.launcher.com.R
 import sukun.minimalist.app.launcher.com.data.AppModel
 import sukun.minimalist.app.launcher.com.data.Constants
@@ -56,10 +65,21 @@ class AppDrawerAdapter(
             if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
         }
 
+    var monochromeIcons: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
+        }
+
     companion object {
         const val VIEW_TYPE_APP = 0
         const val VIEW_TYPE_PRIVATE_HEADER = 1
         const val VIEW_TYPE_SECTION_HEADER = 2
+
+        private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+        private val PUNCTUATION_REGEX = Regex("[-_+,. ]")
+        private val iconCache = LruCache<String, Drawable>(200)
 
         val DIFF_CALLBACK = object : DiffUtil.ItemCallback<AppModel>() {
             override fun areItemsTheSame(oldItem: AppModel, newItem: AppModel): Boolean = when {
@@ -86,10 +106,35 @@ class AppDrawerAdapter(
     private val appFilter = createAppFilter()
     private val myUserHandle = android.os.Process.myUserHandle()
     private val sectionPositions = linkedMapOf<String, Int>()
+    private var cachedAllAppsHeaderPosition: Int = -1
+    private var iconScope: CoroutineScope? = null
+    val sectionCount: Int
+        get() = sectionPositions.size
     var cooledOffPackages: Set<String> = emptySet()
         private set
     var maskedPackages: Set<String> = emptySet()
         private set
+    var limitedBadges: Map<String, String> = emptyMap()
+        private set
+
+    private fun ensureIconScope(): CoroutineScope {
+        val existing = iconScope
+        if (existing != null) return existing
+        return CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { iconScope = it }
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        iconScope?.cancel()
+        iconScope = null
+        super.onDetachedFromRecyclerView(recyclerView)
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        if (holder is ViewHolder) {
+            holder.cancelIconLoad()
+        }
+        super.onViewRecycled(holder)
+    }
 
     var appsList: MutableList<AppModel> = mutableListOf()
     var appFilteredList: MutableList<AppModel> = mutableListOf()
@@ -159,10 +204,12 @@ class AppDrawerAdapter(
                 flag,
                 appLabelGravity,
                 showAppIcons,
+                monochromeIcons,
                 myUserHandle,
                 appModel,
                 appModel.appPackage in cooledOffPackages,
                 appModel.appPackage in maskedPackages,
+                limitedBadges[appModel.appPackage],
                 appClickListener,
                 appDeleteListener,
                 appInfoListener,
@@ -170,6 +217,7 @@ class AppDrawerAdapter(
                 appRenameListener,
                 appCooldownLimitListener,
                 premiumLocked,
+                ensureIconScope(),
             )
         }
     }
@@ -210,11 +258,11 @@ class AppDrawerAdapter(
     }
 
     private fun appLabelMatches(appLabel: String, charSearch: CharSequence): Boolean {
-        return (appLabel.contains(charSearch.trim(), true) or
-                Normalizer.normalize(appLabel, Normalizer.Form.NFD)
-                    .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
-                    .replace(Regex("[-_+,. ]"), "")
-                    .contains(charSearch, true))
+        return appLabel.contains(charSearch.trim(), true) ||
+            Normalizer.normalize(appLabel, Normalizer.Form.NFD)
+                .replace(DIACRITICS_REGEX, "")
+                .replace(PUNCTUATION_REGEX, "")
+                .contains(charSearch, true)
     }
 
     fun setAppList(appsList: MutableList<AppModel>, query: CharSequence? = null) {
@@ -301,12 +349,20 @@ class AppDrawerAdapter(
     }
 
     fun updateCooledOff(packages: Set<String>) {
+        if (cooledOffPackages == packages) return
         cooledOffPackages = packages
         if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
     }
 
     fun updateMasked(packages: Set<String>) {
+        if (maskedPackages == packages) return
         maskedPackages = packages
+        if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
+    }
+
+    fun updateLimitedBadges(badges: Map<String, String>) {
+        if (limitedBadges == badges) return
+        limitedBadges = badges
         if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
     }
 
@@ -314,13 +370,7 @@ class AppDrawerAdapter(
 
     fun getPositionForSection(section: String): Int? = sectionPositions[section]
 
-    fun allAppsHeaderPosition(): Int = appFilteredList.indexOfFirst {
-        it is AppModel.SectionHeader && it.sectionKey.startsWith("letter_")
-    }.let { letter ->
-        if (letter >= 0) letter else appFilteredList.indexOfFirst {
-            it is AppModel.SectionHeader && it.sectionKey == "all_apps_gap"
-        }
-    }
+    fun allAppsHeaderPosition(): Int = cachedAllAppsHeaderPosition
 
     fun sectionLetter(item: AppModel): String? = getSectionLabel(item)
 
@@ -329,6 +379,13 @@ class AppDrawerAdapter(
         val privateStart = items.indexOfFirst { it is AppModel.PrivateSpaceHeader }
         val firstLetter = items.indexOfFirst {
             it is AppModel.SectionHeader && it.sectionKey.startsWith("letter_")
+        }
+        cachedAllAppsHeaderPosition = if (firstLetter >= 0) {
+            firstLetter
+        } else {
+            items.indexOfFirst {
+                it is AppModel.SectionHeader && it.sectionKey == "all_apps_gap"
+            }
         }
         if (firstLetter > 0) sectionPositions["★"] = 0
         items.forEachIndexed { index, item ->
@@ -350,7 +407,7 @@ class AppDrawerAdapter(
     private fun getSectionLabel(item: AppModel): String? {
         if (item is AppModel.PrivateSpaceHeader || item is AppModel.SectionHeader || item.appLabel.isBlank()) return null
         val normalized = Normalizer.normalize(item.appLabel.trim(), Normalizer.Form.NFD)
-            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace(DIACRITICS_REGEX, "")
         val leadingChar = normalized.firstOrNull { char -> char.isLetterOrDigit() } ?: return "#"
         return if (leadingChar.isLetter()) leadingChar.uppercaseChar().toString() else "#"
     }
@@ -399,15 +456,26 @@ class AppDrawerAdapter(
     class ViewHolder(private val binding: AdapterAppDrawerBinding) :
         RecyclerView.ViewHolder(binding.root) {
         private var renameWatcher: TextWatcher? = null
+        private var cachedDefaultAppName: String = ""
+        private var iconJob: Job? = null
+        private var boundIconKey: String? = null
+
+        fun cancelIconLoad() {
+            iconJob?.cancel()
+            iconJob = null
+            boundIconKey = null
+        }
 
         fun bind(
             flag: Int,
             appLabelGravity: Int,
             showAppIcons: Boolean,
+            monochromeIcons: Boolean,
             myUserHandle: UserHandle,
             appModel: AppModel,
             isCoolingOff: Boolean,
             isMasked: Boolean,
+            limitBadge: String?,
             clickListener: (AppModel) -> Unit,
             appDeleteListener: (AppModel) -> Unit,
             appInfoListener: (AppModel) -> Unit,
@@ -415,7 +483,9 @@ class AppDrawerAdapter(
             appRenameListener: (AppModel, String) -> Unit,
             cooldownLimitListener: (AppModel) -> Unit,
             premiumLocked: Boolean,
+            iconScope: CoroutineScope,
         ) = with(binding) {
+            cachedDefaultAppName = ""
             val lockedAlpha = if (premiumLocked) PremiumAccess.LOCKED_ALPHA else 1f
             appHide.alpha = lockedAlpha
             appRename.alpha = lockedAlpha
@@ -449,7 +519,13 @@ class AppDrawerAdapter(
                 appTitle.text = baseLabel
             }
             appTitle.gravity = appLabelGravity
-            setAppIcon(showAppIcons, appModel, isMasked)
+            if (!isMasked && !limitBadge.isNullOrBlank()) {
+                tvAppLimitBadge.text = limitBadge
+                tvAppLimitBadge.isVisible = true
+            } else {
+                tvAppLimitBadge.isVisible = false
+            }
+            setAppIcon(showAppIcons, monochromeIcons, appModel, isMasked, iconScope)
             otherProfileIndicator.isVisible = appModel.user != myUserHandle
 
             appTitle.setOnClickListener { clickListener(appModel) }
@@ -476,7 +552,7 @@ class AppDrawerAdapter(
                     appTitle.visibility = View.INVISIBLE
                     appHide.alpha = when (appModel is AppModel.PinnedShortcut) {
                         true -> 0.5f
-                        false -> 1.0f
+                        false -> lockedAlpha
                     }
                     appHideLayout.visibility = View.VISIBLE
                     // Only allow renaming non hidden apps
@@ -488,7 +564,8 @@ class AppDrawerAdapter(
             // Configure rename behavior
             appRename.setOnClickListener {
                 if (appModel.appPackage.isNotEmpty()) {
-                    etAppRename.hint = getAppName(etAppRename.context, appModel.appPackage, appModel.user)
+                    cachedDefaultAppName = getAppName(etAppRename.context, appModel.appPackage, appModel.user)
+                    etAppRename.hint = cachedDefaultAppName
                     etAppRename.setText(appModel.appLabel)
                     etAppRename.setSelectAllOnFocus(true)
                     renameLayout.visibility = View.VISIBLE
@@ -498,13 +575,16 @@ class AppDrawerAdapter(
                 }
             }
             etAppRename.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
+                if (!hasFocus) {
+                    renameLayout.visibility = View.GONE
+                }
                 appRow.visibility = if (hasFocus) View.INVISIBLE else View.VISIBLE
                 appTitle.visibility = if (hasFocus) View.INVISIBLE else View.VISIBLE
             }
             renameWatcher?.let { etAppRename.removeTextChangedListener(it) }
             val watcher = object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) {
-                    etAppRename.hint = getAppName(etAppRename.context, appModel.appPackage, appModel.user)
+                    etAppRename.hint = cachedDefaultAppName
                 }
 
                 override fun beforeTextChanged(
@@ -523,12 +603,15 @@ class AppDrawerAdapter(
             etAppRename.addTextChangedListener(watcher)
             etAppRename.setOnEditorActionListener { _, actionCode, _ ->
                 if (actionCode == EditorInfo.IME_ACTION_DONE) {
+                    etAppRename.hideKeyboard()
                     val renameLabel = etAppRename.text.toString().trim()
                     if (renameLabel.isNotBlank() && appModel.appPackage.isNotBlank()) {
                         appRenameListener(appModel, renameLabel)
-                        renameLayout.visibility = View.GONE
                     }
-                    true
+                    renameLayout.visibility = View.GONE
+                    appRow.visibility = View.VISIBLE
+                    appTitle.visibility = View.VISIBLE
+                    return@setOnEditorActionListener true
                 }
                 false
             }
@@ -537,14 +620,15 @@ class AppDrawerAdapter(
                 val renameLabel = etAppRename.text.toString().trim()
                 if (renameLabel.isNotBlank() && appModel.appPackage.isNotBlank()) {
                     appRenameListener(appModel, renameLabel)
-                    renameLayout.visibility = View.GONE
                 } else {
-                    appRenameListener(
-                        appModel,
+                    val defaultName = cachedDefaultAppName.ifBlank {
                         getAppName(etAppRename.context, appModel.appPackage, appModel.user)
-                    )
-                    renameLayout.visibility = View.GONE
+                    }
+                    appRenameListener(appModel, defaultName)
                 }
+                renameLayout.visibility = View.GONE
+                appRow.visibility = View.VISIBLE
+                appTitle.visibility = View.VISIBLE
             }
             appInfo.setOnClickListener { appInfoListener(appModel) }
             appDelete.setOnClickListener { appDeleteListener(appModel) }
@@ -564,20 +648,89 @@ class AppDrawerAdapter(
             }
         }
 
-        private fun setAppIcon(showAppIcons: Boolean, appModel: AppModel, isMasked: Boolean) {
+        private fun setAppIcon(
+            showAppIcons: Boolean,
+            monochromeIcons: Boolean,
+            appModel: AppModel,
+            isMasked: Boolean,
+            iconScope: CoroutineScope,
+        ) {
             val iconView = binding.appIcon
+            iconJob?.cancel()
+            iconJob = null
             binding.appTitle.setCompoundDrawablesRelative(null, null, null, null)
             binding.appTitle.compoundDrawablePadding = 0
             if (!showAppIcons || appModel.appPackage.isBlank()) {
+                boundIconKey = null
+                iconView.setImageDrawable(null)
                 iconView.isVisible = false
                 return
             }
-            val launcherApps = iconView.context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
-            if (launcherApps == null) {
+            val densityDpi = iconView.resources.displayMetrics.densityDpi
+            val baseKey = when (appModel) {
+                is AppModel.PinnedShortcut ->
+                    "shortcut:${appModel.appPackage}|${appModel.shortcutId}|${appModel.user}|$densityDpi"
+                is AppModel.App ->
+                    "app:${appModel.appPackage}|${appModel.activityClassName.orEmpty()}|${appModel.user}|$densityDpi"
+                else -> ""
+            }
+            if (baseKey.isEmpty()) {
+                boundIconKey = null
+                iconView.setImageDrawable(null)
                 iconView.isVisible = false
                 return
             }
-            val drawable = try {
+            val cacheKey = "$baseKey|mono=$monochromeIcons"
+            boundIconKey = cacheKey
+            val cached = iconCache.get(cacheKey)
+            if (cached != null) {
+                applyIconDrawable(iconView, cached, isMasked && !monochromeIcons)
+                return
+            }
+            val appContext = iconView.context.applicationContext
+            iconView.setImageDrawable(null)
+            iconView.isVisible = true
+            iconJob = iconScope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    loadAppIcon(appContext, appModel, densityDpi)?.let { icon ->
+                        if (monochromeIcons) icon.asGreyscale() else icon
+                    }
+                }
+                if (loaded != null) {
+                    iconCache.put(cacheKey, loaded)
+                }
+                if (boundIconKey != cacheKey) return@launch
+                if (loaded == null) {
+                    iconView.setImageDrawable(null)
+                    iconView.isVisible = false
+                } else {
+                    applyIconDrawable(iconView, loaded, isMasked && !monochromeIcons)
+                }
+            }
+        }
+
+        private fun applyIconDrawable(
+            iconView: android.widget.ImageView,
+            drawable: Drawable,
+            isMasked: Boolean,
+        ) {
+            val displayDrawable = if (isMasked) {
+                (drawable.constantState?.newDrawable(iconView.resources)?.mutate() ?: drawable).asGreyscale()
+            } else {
+                drawable
+            }
+            iconView.setImageDrawable(displayDrawable)
+            iconView.isVisible = true
+        }
+
+        private fun loadAppIcon(
+            context: Context,
+            appModel: AppModel,
+            densityDpi: Int,
+        ): Drawable? {
+            val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+                ?: return null
+            return try {
                 when (appModel) {
                     is AppModel.PinnedShortcut -> {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N_MR1) {
@@ -587,30 +740,24 @@ class AppDrawerAdapter(
                             }
                             launcherApps.getShortcuts(query, appModel.user)
                                 ?.firstOrNull { it.id == appModel.shortcutId }
-                                ?.let { launcherApps.getShortcutIconDrawable(it, iconView.resources.displayMetrics.densityDpi) }
+                                ?.let { launcherApps.getShortcutIconDrawable(it, densityDpi) }
                         } else {
                             null
                         }
                     }
 
-                    is AppModel.App -> launcherApps.getActivityList(appModel.appPackage, appModel.user)
-                        .firstOrNull { it.componentName.className == appModel.activityClassName }
-                        ?.getBadgedIcon(iconView.resources.displayMetrics.densityDpi)
-                        ?: launcherApps.getActivityList(appModel.appPackage, appModel.user)
-                            .firstOrNull()
-                            ?.getBadgedIcon(iconView.resources.displayMetrics.densityDpi)
+                    is AppModel.App -> {
+                        val activities = launcherApps.getActivityList(appModel.appPackage, appModel.user)
+                        activities.firstOrNull { it.componentName.className == appModel.activityClassName }
+                            ?.getBadgedIcon(densityDpi)
+                            ?: activities.firstOrNull()?.getBadgedIcon(densityDpi)
+                    }
 
                     else -> null
                 }
             } catch (_: Exception) {
                 null
             }
-            if (drawable == null) {
-                iconView.isVisible = false
-                return
-            }
-            iconView.setImageDrawable(if (isMasked) drawable.asGreyscale() else drawable)
-            iconView.isVisible = true
         }
 
         private fun getAppName(context: Context, appPackage: String, user: UserHandle): String {

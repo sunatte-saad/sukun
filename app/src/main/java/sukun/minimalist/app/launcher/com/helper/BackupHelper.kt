@@ -48,6 +48,7 @@ object BackupHelper {
         "SCREEN_TIME_LAST_UPDATED",
         "LAUNCHER_RECREATE_TIMESTAMP",
         "FOCUS_MODE_ENDS_AT",
+        "FOCUS_MODE_STARTED_AT",
         "FOCUS_MODE_LAST_DURATION",
         "WEATHER_LAST_UPDATED",
         "PRAYER_NEXT_AT",
@@ -58,6 +59,8 @@ object BackupHelper {
         "SYNC_LAST_UPLOAD_AT",
         "SYNC_DECLINED_REMOTE_UPDATED_AT",
         "SYNC_RESTORE_PROMPT_LAST_AT",
+        "FEATURE_NUDGE_LAST_SHOWN",
+        "FOREGROUND_ACTIVE_MILLIS",
     )
 
     fun buildBackupRoot(

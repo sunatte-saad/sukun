@@ -13,4 +13,7 @@
     <attr name="primaryShadeDarkColor" format="color" />
     <attr name="dividerColor" format="color" />
     <attr name="scrimColor" format="color" />
+    <attr name="fontRegular" format="reference|string" />
+    <attr name="fontMedium" format="reference|string" />
+    <attr name="fontBold" format="reference|string" />
 </resources>

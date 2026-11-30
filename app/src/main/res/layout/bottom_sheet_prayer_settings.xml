@@ -13,7 +13,7 @@
         android:layout_height="wrap_content"
         android:animateLayoutChanges="true"
         android:orientation="vertical"
-        android:paddingHorizontal="12dp"
+        android:paddingHorizontal="16dp"
         android:paddingBottom="32dp">
 
         <View
@@ -21,32 +21,37 @@
             android:layout_height="4dp"
             android:layout_gravity="center_horizontal"
             android:layout_marginTop="12dp"
-            android:layout_marginBottom="8dp"
+            android:layout_marginBottom="10dp"
             android:background="@drawable/bg_sheet_handle" />
 
         <TextView
-            style="@style/TextSmall"
+            style="@style/TextLarge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:paddingVertical="4dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginBottom="12dp"
             android:text="@string/prayer_options"
-            android:textColor="?attr/primaryColorTrans80" />
+            android:textColor="?attr/primaryColor"
+            android:textSize="19sp" />
 
+        <!-- Group 1: Location & Calculation -->
         <FrameLayout
             android:id="@+id/prayerLocationRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp">
+            android:background="@drawable/bg_m3_group_top"
+            android:minHeight="56dp"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp">
 
             <TextView
                 style="@style/TextSmall"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:paddingVertical="8dp"
+                android:layout_gravity="start|center_vertical"
                 android:text="@string/location"
-                android:textColor="?attr/primaryColor" />
+                android:textColor="?attr/primaryColor"
+                android:textSize="15.5sp" />
 
             <TextView
                 android:id="@+id/prayerLocationValue"
@@ -54,28 +59,90 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="end|center_vertical"
-                android:layout_marginEnd="4dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:padding="8dp"
+                android:textSize="14.5sp"
                 tools:text="Lahore" />
         </FrameLayout>
 
         <FrameLayout
-            android:id="@+id/azanRow"
+            android:id="@+id/prayerCalcMethodRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:animateLayoutChanges="true">
+            android:layout_marginTop="3dp"
+            android:background="@drawable/bg_m3_group_middle"
+            android:minHeight="56dp"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp">
 
             <TextView
                 style="@style/TextSmall"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:paddingVertical="8dp"
+                android:layout_gravity="start|center_vertical"
+                android:text="Calculation method"
+                android:textColor="?attr/primaryColor"
+                android:textSize="15.5sp" />
+
+            <TextView
+                android:id="@+id/prayerCalcMethodValue"
+                style="@style/TextSmallBold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end|center_vertical"
+                android:text="MWL"
+                android:textSize="14.5sp" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/prayerMadhabRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:background="@drawable/bg_m3_group_bottom"
+            android:minHeight="56dp"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp">
+
+            <TextView
+                style="@style/TextSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start|center_vertical"
+                android:text="Asr madhab"
+                android:textColor="?attr/primaryColor"
+                android:textSize="15.5sp" />
+
+            <TextView
+                android:id="@+id/prayerMadhabValue"
+                style="@style/TextSmallBold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end|center_vertical"
+                android:text="Standard"
+                android:textSize="14.5sp" />
+        </FrameLayout>
+
+        <!-- Group 2: Azan & Home Dots -->
+        <FrameLayout
+            android:id="@+id/azanRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:animateLayoutChanges="true"
+            android:background="@drawable/bg_m3_group_top"
+            android:minHeight="56dp"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp">
+
+            <TextView
+                style="@style/TextSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start|center_vertical"
                 android:text="@string/azan"
-                android:textColor="?attr/primaryColor" />
+                android:textColor="?attr/primaryColor"
+                android:textSize="15.5sp" />
 
             <TextView
                 android:id="@+id/azanValue"
@@ -83,9 +150,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="end|center_vertical"
-                android:layout_marginEnd="4dp"
-                android:padding="8dp"
                 android:text="@string/off"
+                android:textSize="14.5sp"
                 tools:text="@string/azan_sound_makkah" />
 
             <HorizontalScrollView
@@ -119,7 +185,8 @@
                         android:layout_marginEnd="16dp"
                         android:gravity="center"
                         android:paddingVertical="6dp"
-                        android:text="@string/off" />
+                        android:text="@string/off"
+                        android:textSize="14.5sp" />
 
                     <TextView
                         android:id="@+id/chipAzanMakkah"
@@ -129,7 +196,8 @@
                         android:layout_marginEnd="16dp"
                         android:gravity="center"
                         android:paddingVertical="6dp"
-                        android:text="@string/azan_sound_makkah" />
+                        android:text="@string/azan_sound_makkah"
+                        android:textSize="14.5sp" />
 
                     <TextView
                         android:id="@+id/chipAzanMarylebone"
@@ -139,7 +207,8 @@
                         android:layout_marginEnd="16dp"
                         android:gravity="center"
                         android:paddingVertical="6dp"
-                        android:text="@string/azan_sound_marylebone" />
+                        android:text="@string/azan_sound_marylebone"
+                        android:textSize="14.5sp" />
 
                     <TextView
                         android:id="@+id/chipAzanCustom"
@@ -148,7 +217,8 @@
                         android:layout_height="wrap_content"
                         android:gravity="center"
                         android:paddingVertical="6dp"
-                        android:text="@string/custom" />
+                        android:text="@string/custom"
+                        android:textSize="14.5sp" />
                 </LinearLayout>
             </HorizontalScrollView>
         </FrameLayout>
@@ -157,7 +227,11 @@
             android:id="@+id/customAzanRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="3dp"
+            android:background="@drawable/bg_m3_group_middle"
+            android:minHeight="56dp"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
             android:visibility="gone"
             tools:visibility="visible">
 
@@ -165,10 +239,10 @@
                 style="@style/TextSmall"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:paddingVertical="8dp"
+                android:layout_gravity="start|center_vertical"
                 android:text="@string/custom_azan_file"
-                android:textColor="?attr/primaryColor" />
+                android:textColor="?attr/primaryColor"
+                android:textSize="15.5sp" />
 
             <TextView
                 android:id="@+id/customAzanFile"
@@ -176,9 +250,108 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="end|center_vertical"
-                android:layout_marginEnd="4dp"
-                android:padding="8dp"
-                android:text="@string/not_set" />
+                android:text="@string/not_set"
+                android:textSize="14.5sp" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/prayerDotsRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:background="@drawable/bg_m3_group_bottom"
+            android:minHeight="60dp"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start|center_vertical"
+                android:layout_marginEnd="60dp"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/TextSmall"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Prayer check-in dots"
+                    android:textColor="?attr/primaryColor"
+                    android:textSize="15.5sp" />
+
+                <TextView
+                    style="@style/TextSmall"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="5 minimal dots on Home to track missed prayers"
+                    android:textColor="?attr/primaryColorTrans50"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/prayerDotsOnOff"
+                style="@style/SettingsOnOffSwitch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end|center_vertical" />
+        </FrameLayout>
+
+        <!-- Group 3: Qibla & Analytics -->
+        <FrameLayout
+            android:id="@+id/prayerQiblaRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_m3_group_top"
+            android:minHeight="56dp"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp">
+
+            <TextView
+                style="@style/TextSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start|center_vertical"
+                android:text="Qibla compass"
+                android:textColor="?attr/primaryColor"
+                android:textSize="15.5sp" />
+
+            <TextView
+                style="@style/TextSmallBold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end|center_vertical"
+                android:text="Open ›"
+                android:textSize="14.5sp" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/prayerAnalyticsRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:background="@drawable/bg_m3_group_bottom"
+            android:minHeight="56dp"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp">
+
+            <TextView
+                style="@style/TextSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start|center_vertical"
+                android:text="@string/prayer_analytics"
+                android:textColor="?attr/primaryColor"
+                android:textSize="15.5sp" />
+
+            <TextView
+                style="@style/TextSmallBold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end|center_vertical"
+                android:text="View ›"
+                android:textSize="14.5sp" />
         </FrameLayout>
     </LinearLayout>
 </ScrollView>

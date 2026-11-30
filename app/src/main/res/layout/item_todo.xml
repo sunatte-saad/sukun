@@ -2,7 +2,10 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginTop="12dp">
+    android:background="@drawable/bg_m3_group_middle"
+    android:minHeight="56dp"
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="8dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -14,26 +17,29 @@
             android:id="@+id/cbTodoCompleted"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:minWidth="0dp"
-            android:minHeight="0dp" />
+            android:buttonTint="?attr/primaryColor"
+            android:minWidth="44dp"
+            android:minHeight="44dp" />
 
         <TextView
             android:id="@+id/tvTodoTitle"
             style="@style/TextSmall"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
             android:layout_weight="1"
-            android:layout_marginStart="8dp"
-            android:paddingVertical="2dp"
-            android:textColor="?attr/primaryColor" />
+            android:paddingVertical="4dp"
+            android:textColor="?attr/primaryColor"
+            android:textSize="15.5sp" />
 
         <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/ivTodoDelete"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:alpha="0.45"
-            android:padding="8dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:alpha="0.55"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:padding="10dp"
+            android:scaleType="center"
             android:src="@drawable/ic_delete" />
 
     </LinearLayout>

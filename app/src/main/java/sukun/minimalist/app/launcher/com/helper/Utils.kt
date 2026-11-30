@@ -69,10 +69,13 @@ import sukun.minimalist.app.launcher.com.data.AppModel
 import sukun.minimalist.app.launcher.com.data.Constants
 import sukun.minimalist.app.launcher.com.data.Prefs
 import sukun.minimalist.app.launcher.com.data.WeatherData
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import org.json.JSONArray
@@ -104,13 +107,27 @@ fun Context.isNetworkAvailable(): Boolean {
     return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
+private var activeToastRef: java.lang.ref.WeakReference<Toast>? = null
+private val toastMainHandler = android.os.Handler(Looper.getMainLooper())
+
 fun Context.showToast(message: String?, duration: Int = Toast.LENGTH_SHORT) {
     if (message.isNullOrBlank()) return
-    Toast.makeText(this, message, duration).show()
+    val appCtx = applicationContext ?: this
+    val showRunnable = Runnable {
+        activeToastRef?.get()?.cancel()
+        val toast = Toast.makeText(appCtx, message, duration)
+        activeToastRef = java.lang.ref.WeakReference(toast)
+        toast.show()
+    }
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+        showRunnable.run()
+    } else {
+        toastMainHandler.post(showRunnable)
+    }
 }
 
 fun Context.showToast(stringResource: Int, duration: Int = Toast.LENGTH_SHORT) {
-    Toast.makeText(this, getString(stringResource), duration).show()
+    showToast(getString(stringResource), duration)
 }
 
 suspend fun getAppsList(
@@ -123,8 +140,8 @@ suspend fun getAppsList(
         val appList: MutableList<AppModel> = mutableListOf()
 
         try {
-            if (!Prefs(context).hiddenAppsUpdated) upgradeHiddenApps(Prefs(context))
-            val hiddenApps = Prefs(context).hiddenApps
+            if (!prefs.hiddenAppsUpdated) upgradeHiddenApps(prefs)
+            val hiddenApps = prefs.hiddenApps
 
             val userManager = context.getSystemService(Context.USER_SERVICE) as UserManager
             val launcherApps =
@@ -371,13 +388,7 @@ fun getDefaultLauncherPackage(context: Context): String {
 private const val LIGHT_THEME_SCREEN_BRIGHTNESS = 0.95f
 
 fun Activity.applyLauncherBrightnessForTheme() {
-    val layoutParams = window.attributes
-    layoutParams.screenBrightness = if (isDarkThemeOn()) {
-        BRIGHTNESS_OVERRIDE_NONE
-    } else {
-        LIGHT_THEME_SCREEN_BRIGHTNESS
-    }
-    window.attributes = layoutParams
+    clearLauncherBrightnessOverride()
 }
 
 fun Activity.clearLauncherBrightnessOverride() {
@@ -411,18 +422,34 @@ fun setPlainWallpaperByTheme(context: Context, appTheme: Int) {
 }
 
 fun setPlainWallpaper(context: Context, color: Int) {
-    try {
-        val bitmap = createBitmap(1000, 2000)
-        bitmap.eraseColor(context.getColor(color))
-        val manager = WallpaperManager.getInstance(context)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            manager.setBitmap(bitmap, null, false, WallpaperManager.FLAG_SYSTEM)
-            manager.setBitmap(bitmap, null, false, WallpaperManager.FLAG_LOCK)
-        } else
-            manager.setBitmap(bitmap)
-        bitmap.recycle()
-    } catch (e: Exception) {
-        e.printStackTrace()
+    val appContext = context.applicationContext
+    val resolvedColor = context.getColor(color)
+    val applyWallpaper = {
+        var bitmap: Bitmap? = null
+        try {
+            bitmap = createBitmap(64, 64)
+            bitmap.eraseColor(resolvedColor)
+            val manager = WallpaperManager.getInstance(appContext)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                manager.setBitmap(
+                    bitmap,
+                    null,
+                    false,
+                    WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK,
+                )
+            } else {
+                manager.setBitmap(bitmap)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        } finally {
+            bitmap?.recycle()
+        }
+    }
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+        CoroutineScope(Dispatchers.IO).launch { applyWallpaper() }
+    } else {
+        applyWallpaper()
     }
 }
 
@@ -452,28 +479,59 @@ fun openAppInfo(context: Context, userHandle: UserHandle, packageName: String) {
     } ?: context.showToast(context.getString(R.string.unable_to_open_app))
 }
 
-suspend fun getBitmapFromURL(src: String?): Bitmap? {
+suspend fun getBitmapFromURL(src: String?, reqWidth: Int = 1440, reqHeight: Int = 3200): Bitmap? {
+    if (src.isNullOrBlank()) return null
     return withContext(Dispatchers.IO) {
-        var bitmap: Bitmap? = null
         var connection: HttpURLConnection? = null
         try {
             val url = URL(src)
             connection = url.openConnection() as HttpURLConnection
-            connection.connectTimeout = NETWORK_TIMEOUT_MS
-            connection.readTimeout = NETWORK_TIMEOUT_MS
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 20_000
             connection.instanceFollowRedirects = true
             connection.doInput = true
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) SukunLauncher/2.0")
+            connection.setRequestProperty("Accept", "image/*,*/*;q=0.8")
             connection.connect()
             if (connection.responseCode !in 200..299) return@withContext null
-            connection.inputStream.use { input ->
-                bitmap = BitmapFactory.decodeStream(input)
+
+            val bytes = connection.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                val maxBytes = 18 * 1024 * 1024
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) return@withContext null
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+            if (bytes.isEmpty()) return@withContext null
+
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+
+            var sampleSize = 1
+            while ((bounds.outWidth / (sampleSize * 2)) >= reqWidth &&
+                (bounds.outHeight / (sampleSize * 2)) >= reqHeight
+            ) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            null
         } finally {
             connection?.disconnect()
         }
-        bitmap
     }
 }
 
@@ -543,36 +601,53 @@ suspend fun getWallpaperBitmap(originalImage: Bitmap, width: Int, height: Int): 
 }
 
 suspend fun setWallpaper(appContext: Context, url: String, darkWallpaper: Boolean): Boolean {
-    val originalImageBitmap = getBitmapFromURL(url) ?: return false
+    val (rawW, rawH) = getScreenDimensions(appContext)
+    val (targetW, targetH) = if (!isTablet(appContext) && rawW > rawH) Pair(rawH, rawW) else Pair(rawW, rawH)
+    val originalImageBitmap = getBitmapFromURL(url, targetW.coerceAtLeast(1080), targetH.coerceAtLeast(1920))
+        ?: return false
     return setWallpaperBitmap(appContext, originalImageBitmap, darkWallpaper)
 }
 
 private suspend fun setWallpaperBitmap(appContext: Context, originalImageBitmap: Bitmap, darkWallpaper: Boolean): Boolean {
     return withContext(Dispatchers.IO) {
-        if (appContext.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && isTablet(appContext).not()) {
-            originalImageBitmap.recycle()
-            return@withContext false
-        }
-        val wallpaperManager = WallpaperManager.getInstance(appContext)
-        val (width, height) = getScreenDimensions(appContext)
-        val scaledBitmap = getWallpaperBitmap(originalImageBitmap, width, height)
-        val readableBitmap = enhanceWallpaperReadability(scaledBitmap, darkWallpaper)
-
+        var scaledBitmap: Bitmap? = null
+        var readableBitmap: Bitmap? = null
         try {
-            wallpaperManager.setBitmap(readableBitmap, null, false, WallpaperManager.FLAG_SYSTEM)
-            wallpaperManager.setBitmap(readableBitmap, null, false, WallpaperManager.FLAG_LOCK)
-        } catch (e: Exception) {
-            return@withContext false
+            val wallpaperManager = WallpaperManager.getInstance(appContext)
+            val (rawW, rawH) = getScreenDimensions(appContext)
+            val (width, height) = if (!isTablet(appContext) && rawW > rawH) {
+                Pair(rawH, rawW)
+            } else {
+                Pair(rawW, rawH)
+            }
+            if (width <= 0 || height <= 0) return@withContext false
+            scaledBitmap = getWallpaperBitmap(originalImageBitmap, width, height)
+            readableBitmap = enhanceWallpaperReadability(scaledBitmap, darkWallpaper)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                wallpaperManager.setBitmap(
+                    readableBitmap,
+                    null,
+                    false,
+                    WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK,
+                )
+            } else {
+                wallpaperManager.setBitmap(readableBitmap)
+            }
+            true
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            false
+        } finally {
+            try {
+                if (!originalImageBitmap.isRecycled) originalImageBitmap.recycle()
+                if (scaledBitmap != null && !scaledBitmap.isRecycled) scaledBitmap.recycle()
+                if (readableBitmap != null && readableBitmap != scaledBitmap && !readableBitmap.isRecycled) {
+                    readableBitmap.recycle()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
-
-        try {
-            originalImageBitmap.recycle()
-            scaledBitmap.recycle()
-            if (readableBitmap != scaledBitmap) readableBitmap.recycle()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        true
     }
 }
 
@@ -609,7 +684,12 @@ private fun enhanceWallpaperReadability(bitmap: Bitmap, darkWallpaper: Boolean):
 
 fun getScreenDimensions(context: Context): Pair<Int, Int> {
     val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val bounds = windowManager.maximumWindowMetrics.bounds
+        return Pair(bounds.width(), bounds.height())
+    }
     val point = Point()
+    @Suppress("DEPRECATION")
     windowManager.defaultDisplay.getRealSize(point)
     return Pair(point.x, point.y)
 }
@@ -636,6 +716,83 @@ fun getRandomWallpaperUrl(currentWallpaperUrl: String?): String {
     }
     return buildWallpaperUrl(number)
 }
+
+/**
+ * Fetches prioritized high-resolution, calm minimalist portrait wallpaper URLs from free
+ * keyless APIs:
+ * 1. Wallhaven public API (portrait minimalist nature/architecture, single clean tag query)
+ * 2. Bing UHD Photo of the Day archive (last 8 days, preferring 1080x1920 & UHD)
+ * 3. Built-in curated static wallpaper pool fallback
+ */
+suspend fun fetchHighQualityWallpaperCandidates(
+    darkTheme: Boolean,
+    currentWallpaperUrl: String?,
+): List<String> = withContext(Dispatchers.IO) {
+    val out = LinkedHashSet<String>()
+
+    // 1. Wallhaven public API (no API key required, SFW purity=100, portrait ratios)
+    try {
+        val queries = if (darkTheme) {
+            listOf("dark+minimalist", "night+mountains", "minimalist+dark", "dark+nature", "minimal+night")
+        } else {
+            listOf("minimalist+nature", "calm+landscape", "minimal+architecture", "pastel+minimal", "serene+mountains")
+        }
+        val query = queries.random()
+        val page = (1..3).random()
+        val url = "https://wallhaven.cc/api/v1/search?q=$query&categories=100&purity=100&ratios=portrait&sorting=toplist&topRange=1y&page=$page"
+        val json = getJsonObject(url, timeoutMs = 12_000)
+        val data = json?.optJSONArray("data")
+        if (data != null && data.length() > 0) {
+            val wallhavenPool = mutableListOf<String>()
+            for (i in 0 until data.length()) {
+                val item = data.optJSONObject(i) ?: continue
+                val fileSize = item.optLong("file_size", 0L)
+                // Prefer crisp images under 8 MB so mobile downloads are fast and reliable
+                if (fileSize > 8 * 1024 * 1024L) continue
+                val path = item.optString("path").orEmpty()
+                if (path.startsWith("https://") && path != currentWallpaperUrl) {
+                    wallhavenPool.add(path)
+                }
+            }
+            wallhavenPool.shuffled().take(3).forEach { out.add(it) }
+        }
+    } catch (_: Exception) {
+    }
+
+    // 2. Bing Photo of the Day (free UHD photography, last 8 days)
+    try {
+        val bingJson = getJsonObject(
+            "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=en-US",
+            timeoutMs = 12_000,
+        )
+        val images = bingJson?.optJSONArray("images")
+        if (images != null && images.length() > 0) {
+            val bingPool = mutableListOf<String>()
+            for (i in 0 until images.length()) {
+                val urlBase = images.optJSONObject(i)?.optString("urlbase").orEmpty()
+                if (urlBase.isNotBlank()) {
+                    val uhd = "https://www.bing.com${urlBase}_UHD.jpg"
+                    if (uhd != currentWallpaperUrl) bingPool.add(uhd)
+                }
+            }
+            bingPool.shuffled().take(2).forEach { out.add(it) }
+        }
+    } catch (_: Exception) {
+    }
+
+    // 3. Curated static fallback pool
+    val static1 = getRandomWallpaperUrl(currentWallpaperUrl)
+    if (static1 != currentWallpaperUrl) out.add(static1)
+    val static2 = getRandomWallpaperUrl(static1)
+    if (static2 != currentWallpaperUrl) out.add(static2)
+    out.add(getDefaultWallpaperUrl())
+
+    out.toList()
+}
+
+suspend fun fetchHighQualityWallpaperUrl(darkTheme: Boolean, currentWallpaperUrl: String?): String =
+    fetchHighQualityWallpaperCandidates(darkTheme, currentWallpaperUrl).firstOrNull()
+        ?: getRandomWallpaperUrl(currentWallpaperUrl)
 
 suspend fun getLocationSuggestions(query: String, maxResults: Int = 5): List<String> {
     return withContext(Dispatchers.IO) {
@@ -785,7 +942,15 @@ fun Context.showLocationPermissionRationaleDialog(
 fun Context.getFocusModeAllowedPackages(prefs: Prefs): Set<String> {
     val allowedPackages = mutableSetOf(
         BuildConfig.APPLICATION_ID,
-        "android"
+        "android",
+        "com.android.incallui",
+        "com.android.phone",
+        "com.android.server.telecom",
+        "com.google.android.dialer",
+        "com.google.android.permissioncontroller",
+        "com.android.permissioncontroller",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
     )
 
     for (location in 1..prefs.homeAppsNum) {
@@ -811,6 +976,20 @@ fun Context.getFocusModeAllowedPackages(prefs: Prefs): Set<String> {
         )?.let { allowedPackages.add(it) }
         ?: resolvePackageForIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR))
             ?.let { allowedPackages.add(it) }
+
+    // Allow active/enabled keyboards (IMEs) so typing in Tasks, Reminders, or allowed apps never triggers Focus Mode blocking.
+    try {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        imm?.enabledInputMethodList?.forEach { info ->
+            info.packageName?.takeIf { it.isNotBlank() }?.let { allowedPackages.add(it) }
+        }
+    } catch (_: Exception) {
+    }
+    try {
+        val telecom = getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
+        telecom?.defaultDialerPackage?.takeIf { it.isNotBlank() }?.let { allowedPackages.add(it) }
+    } catch (_: Exception) {
+    }
 
     return allowedPackages
 }
@@ -1075,15 +1254,14 @@ private suspend fun awaitCurrentLocationApi30(
                 return@suspendCancellableCoroutine
             }
 
-            var pending = providers.size
+            val pending = AtomicInteger(providers.size)
             fun finishProvider(location: Location?) {
                 if (location != null) {
                     bestLocation.updateAndGet { current ->
                         if (current == null || location.time > current.time) location else current
                     }
                 }
-                pending--
-                if (pending == 0 && continuation.isActive) {
+                if (pending.decrementAndGet() == 0 && continuation.isActive) {
                     continuation.resume(bestLocation.get())
                 }
             }
@@ -1173,6 +1351,8 @@ internal suspend fun getJsonObject(
         connection.readTimeout = timeoutMs
         connection.instanceFollowRedirects = true
         connection.doInput = true
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) SukunLauncher/2.0")
+        connection.setRequestProperty("Accept", "application/json")
         connection.connect()
 
         if (connection.responseCode !in 200..299) return@withContext null
@@ -1199,9 +1379,13 @@ private fun formatWeatherTemperature(temperature: Double, units: String): String
 }
 
 fun openSearch(context: Context) {
-    val intent = Intent(Intent.ACTION_WEB_SEARCH)
-    intent.putExtra(SearchManager.QUERY, "")
-    context.startActivity(intent)
+    try {
+        val intent = Intent(Intent.ACTION_WEB_SEARCH)
+        intent.putExtra(SearchManager.QUERY, "")
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        context.showToast(R.string.unable_to_open_app)
+    }
 }
 
 fun applyLauncherStatusBarVisibility(activity: Activity, show: Boolean) {
@@ -1316,7 +1500,9 @@ fun isAccessServiceEnabled(context: Context): Boolean {
 fun isTablet(context: Context): Boolean {
     val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     val metrics = DisplayMetrics()
+    @Suppress("DEPRECATION")
     windowManager.defaultDisplay.getMetrics(metrics)
+    if (metrics.xdpi <= 0f || metrics.ydpi <= 0f) return false
     val widthInches = metrics.widthPixels / metrics.xdpi
     val heightInches = metrics.heightPixels / metrics.ydpi
     val diagonalInches = sqrt(widthInches.toDouble().pow(2.0) + heightInches.toDouble().pow(2.0))
@@ -1401,9 +1587,13 @@ fun Context.isSystemApp(packageName: String, user: UserHandle? = null): Boolean 
 }
 
 fun Context.uninstall(packageName: String) {
-    val intent = Intent(Intent.ACTION_DELETE)
-    intent.data = Uri.parse("package:$packageName")
-    startActivity(intent)
+    try {
+        val intent = Intent(Intent.ACTION_DELETE)
+        intent.data = Uri.parse("package:$packageName")
+        startActivity(intent)
+    } catch (_: Exception) {
+        showToast(R.string.unable_to_open_app)
+    }
 }
 
 @ColorInt
@@ -1448,14 +1638,18 @@ fun Context.rateApp() {
         showToast(R.string.not_set)
         return
     }
-    val intent = Intent(
-        Intent.ACTION_VIEW,
-        Constants.URL_SUKUN_PLAY_STORE.toUri()
-    )
-    var flags = Intent.FLAG_ACTIVITY_NO_HISTORY or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
-    flags = flags or Intent.FLAG_ACTIVITY_NEW_DOCUMENT
-    intent.addFlags(flags)
-    startActivity(intent)
+    try {
+        val intent = Intent(
+            Intent.ACTION_VIEW,
+            Constants.URL_SUKUN_PLAY_STORE.toUri()
+        )
+        var flags = Intent.FLAG_ACTIVITY_NO_HISTORY or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+        flags = flags or Intent.FLAG_ACTIVITY_NEW_DOCUMENT
+        intent.addFlags(flags)
+        startActivity(intent)
+    } catch (_: Exception) {
+        showToast(R.string.unable_to_open_app)
+    }
 }
 
 @RequiresApi(Build.VERSION_CODES.N_MR1)

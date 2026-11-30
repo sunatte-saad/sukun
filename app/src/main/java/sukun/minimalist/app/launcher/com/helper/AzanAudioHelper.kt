@@ -54,6 +54,7 @@ suspend fun downloadAzan(context: Context, sound: String): Boolean {
         destination.parentFile?.mkdirs()
 
         var connection: HttpURLConnection? = null
+        val tempFile = File(destination.parentFile, "${destination.name}.download")
         try {
             connection = URL(downloadUrl).openConnection() as HttpURLConnection
             connection.connectTimeout = 15_000
@@ -62,7 +63,6 @@ suspend fun downloadAzan(context: Context, sound: String): Boolean {
             connection.connect()
             if (connection.responseCode !in 200..299) return@withContext false
 
-            val tempFile = File(destination.parentFile, "${destination.name}.download")
             connection.inputStream.use { input ->
                 tempFile.outputStream().use { output -> input.copyTo(output) }
             }
@@ -71,9 +71,13 @@ suspend fun downloadAzan(context: Context, sound: String): Boolean {
                 return@withContext false
             }
             if (destination.exists()) destination.delete()
-            tempFile.renameTo(destination)
+            if (!tempFile.renameTo(destination)) {
+                tempFile.delete()
+                return@withContext false
+            }
             destination.isFile && destination.length() > 0L
         } catch (_: Exception) {
+            if (tempFile.exists()) tempFile.delete()
             false
         } finally {
             connection?.disconnect()
@@ -97,7 +101,7 @@ fun scheduleAzanDownloadWhenOnline(context: Context, sound: String) {
         .build()
     WorkManager.getInstance(context).enqueueUniqueWork(
         "${Constants.AZAN_DOWNLOAD_WORKER_NAME}_$sound",
-        ExistingWorkPolicy.REPLACE,
+        ExistingWorkPolicy.KEEP,
         OneTimeWorkRequestBuilder<AzanDownloadWorker>()
             .setConstraints(constraints)
             .setInputData(workDataOf(AzanDownloadWorker.KEY_SOUND to sound))

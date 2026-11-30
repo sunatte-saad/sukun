@@ -8,34 +8,35 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/rounded_rect_dialog"
-        android:elevation="8dp"
+        android:elevation="12dp"
         android:orientation="vertical"
         android:padding="24dp">
 
         <TextView
             android:id="@+id/locationCityConfirmMessage"
-            style="@style/TextMedium"
+            style="@style/TextLarge"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:lineSpacingExtra="2dp"
+            android:lineSpacingExtra="3dp"
             android:text=""
-            android:textColor="?attr/primaryColor" />
+            android:textColor="?attr/primaryColor"
+            android:textSize="19sp" />
 
         <EditText
             android:id="@+id/locationCityConfirmInput"
             style="@style/TextMedium"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:background="@drawable/focus_mode_dialog_button"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_dialog_input"
             android:gravity="center_vertical"
             android:hint="@string/type_city_name"
             android:imeOptions="actionDone"
             android:importantForAutofill="no"
             android:inputType="textCapWords"
             android:maxLines="1"
-            android:paddingHorizontal="18dp"
-            android:paddingVertical="16dp"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="14dp"
             android:textColor="?attr/primaryColor"
             android:textColorHint="?attr/primaryColorTrans50" />
 
@@ -45,12 +46,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
-            android:background="@drawable/focus_mode_dialog_button"
+            android:background="@drawable/bg_dialog_primary_button"
             android:gravity="center"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="14dp"
+            android:minHeight="48dp"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="13dp"
             android:text="@string/location_city_confirm_action"
-            android:textColor="?attr/primaryColor" />
+            android:textColor="?attr/primaryInverseColor" />
     </LinearLayout>
 
 </FrameLayout>

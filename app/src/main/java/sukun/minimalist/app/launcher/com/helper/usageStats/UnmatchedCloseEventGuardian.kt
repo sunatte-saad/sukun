@@ -13,54 +13,57 @@ import android.util.Log
  */
 class UnmatchedCloseEventGuardian(private val usageStatsManager: UsageStatsManager) {
 
+    private var cachedQueryStart: Long? = null
+    private var cachedOpenPackages: Set<String> = emptySet()
+
     companion object {
         private const val SCAN_INTERVAL = 1000L * 60 * 60 * 24 // 24 hours
     }
 
     /**
      * @param event      Event to validate
-     * @param queryStart Timestamp at which original query o
+     * @param queryStart Timestamp at which original query started
      * @return True if the event is valid, false otherwise
      */
     fun test(event: UsageEvents.Event, queryStart: Long): Boolean {
-        val events = usageStatsManager.queryEvents(queryStart - SCAN_INTERVAL, queryStart)
-            ?: return false
-
-        // Reusable event object for iteration
-        val e = UsageEvents.Event()
-
-        // Track whether the package is currently in foreground or background
-        var open = false // Not open until opened
-
-        while (events.hasNextEvent()) {
-            events.getNextEvent(e)
-
-            if (e.eventType == UsageEvents.Event.DEVICE_STARTUP) {
-                // Consider all apps closed after startup according to docs
-                open = false
-            }
-
-            // Only consider events concerning our package otherwise
-            if (event.packageName == e.packageName) {
-                when (e.eventType) {
-                    // see EventLogWrapper
-                    UsageEvents.Event.ACTIVITY_RESUMED, 4 -> {
-                        open = true
-                    }
-                    UsageEvents.Event.ACTIVITY_PAUSED, 3 -> {
-                        if (e.timeStamp != event.timeStamp) {
-                            // Don't flip to 'false' if we're looking at the original event itself
-                            open = false
-                        }
-                    }
-                }
-            }
-        }
+        val openPackages = getOpenPackagesAt(queryStart)
+        val open = event.packageName in openPackages
 
         val result = if (open) "True" else "Faulty"
         Log.d("Guardian", "Scanned for package ${event.packageName} and determined event to be $result")
 
         // Event is valid if it was previously opened (within SCAN_INTERVAL)
         return open
+    }
+
+    private fun getOpenPackagesAt(queryStart: Long): Set<String> {
+        if (cachedQueryStart == queryStart) return cachedOpenPackages
+
+        val events = usageStatsManager.queryEvents(queryStart - SCAN_INTERVAL, queryStart)
+        val openPackages = mutableSetOf<String>()
+        if (events != null) {
+            val e = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(e)
+                when (e.eventType) {
+                    UsageEvents.Event.DEVICE_STARTUP -> {
+                        // Consider all apps closed after startup according to docs
+                        openPackages.clear()
+                    }
+                    UsageEvents.Event.ACTIVITY_RESUMED, 4 -> {
+                        e.packageName?.let { openPackages.add(it) }
+                    }
+                    UsageEvents.Event.ACTIVITY_PAUSED, 3 -> {
+                        if (e.timeStamp < queryStart) {
+                            e.packageName?.let { openPackages.remove(it) }
+                        }
+                    }
+                }
+            }
+        }
+
+        cachedQueryStart = queryStart
+        cachedOpenPackages = openPackages
+        return openPackages
     }
 }

@@ -1,9 +1,12 @@
 package sukun.minimalist.app.launcher.com.ui
 
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
@@ -39,7 +42,16 @@ class TodoFragment : Fragment() {
         refreshList()
 
         binding.tvAddTodo.setOnClickListener { addTodo() }
-        binding.etTodoInput.setOnEditorActionListener { _, _, _ -> addTodo(); true }
+        binding.etTodoInput.setOnEditorActionListener { _, actionId, event ->
+            val isDone = actionId == EditorInfo.IME_ACTION_DONE ||
+                (actionId == EditorInfo.IME_NULL && event?.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_ENTER)
+            if (isDone) {
+                addTodo()
+                true
+            } else {
+                false
+            }
+        }
         binding.tvClearCompleted.setOnClickListener { clearCompleted() }
     }
 
@@ -55,14 +67,32 @@ class TodoFragment : Fragment() {
             binding.tvClearCompleted.visibility = View.GONE
         } else {
             binding.tvEmpty.visibility = View.GONE
-            todos.forEach { todo ->
+            val d = resources.displayMetrics.density
+            todos.forEachIndexed { idx, todo ->
                 val itemBinding = ItemTodoBinding.inflate(
                     layoutInflater, binding.todoList, true
                 )
+                val bgRes = when {
+                    todos.size == 1 -> R.drawable.bg_m3_group_single
+                    idx == 0 -> R.drawable.bg_m3_group_top
+                    idx == todos.lastIndex -> R.drawable.bg_m3_group_bottom
+                    else -> R.drawable.bg_m3_group_middle
+                }
+                itemBinding.root.setBackgroundResource(bgRes)
+                (itemBinding.root.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                    lp.topMargin = if (idx == 0) 0 else (3 * d).toInt()
+                    itemBinding.root.layoutParams = lp
+                }
                 itemBinding.tvTodoTitle.text = todo.text
-                itemBinding.tvTodoTitle.alpha = if (todo.completed) 0.5f else 1f
+                itemBinding.tvTodoTitle.alpha = if (todo.completed) 0.48f else 1f
+                itemBinding.tvTodoTitle.paintFlags = if (todo.completed) {
+                    itemBinding.tvTodoTitle.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+                } else {
+                    itemBinding.tvTodoTitle.paintFlags and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
+                }
                 itemBinding.cbTodoCompleted.isChecked = todo.completed
-                itemBinding.cbTodoCompleted.setOnCheckedChangeListener { _, checked ->
+                itemBinding.cbTodoCompleted.setOnCheckedChangeListener { checkBox, checked ->
+                    checkBox.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     val index = todos.indexOfFirst { it.id == todo.id }
                     if (index >= 0) {
                         todos[index] = todo.copy(completed = checked)
@@ -76,22 +106,23 @@ class TodoFragment : Fragment() {
             }
             binding.tvClearCompleted.visibility = if (todos.any { it.completed }) View.VISIBLE else View.GONE
         }
-        scrollToBottom()
     }
 
-    private fun scrollToBottom() {
-        binding.todoScroll.post {
-            binding.todoScroll.fullScroll(View.FOCUS_DOWN)
+    private fun scrollToTop() {
+        _binding?.todoScroll?.post {
+            _binding?.todoScroll?.fullScroll(View.FOCUS_UP)
         }
     }
 
     private fun addTodo() {
         val text = binding.etTodoInput.text?.toString()?.trim() ?: return
         if (text.isBlank()) return
+        binding.tvAddTodo.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         todos.add(0, TodoItem(id = System.currentTimeMillis(), text = text))
         saveTodos()
         binding.etTodoInput.text?.clear()
         refreshList()
+        scrollToTop()
         requireContext().showToast(R.string.todo_added)
     }
 

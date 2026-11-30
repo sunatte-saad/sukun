@@ -9,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/rounded_rect_dialog"
-        android:elevation="8dp"
+        android:elevation="12dp"
         android:orientation="vertical"
         android:padding="24dp">
 
@@ -18,12 +18,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/accessibility_disclosure_title"
-            android:textColor="?attr/primaryColor" />
+            android:textColor="?attr/primaryColor"
+            android:textSize="20sp" />
 
         <ScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:maxHeight="360dp"
             android:scrollbars="vertical">
 
@@ -36,15 +37,16 @@
                     style="@style/TextSmall"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:lineSpacingExtra="3dp"
+                    android:lineSpacingExtra="4dp"
                     android:text="@string/accessibility_consent_intro"
-                    android:textColor="?attr/primaryColor" />
+                    android:textColor="?attr/primaryColorTrans80" />
 
                 <TextView
                     style="@style/TextSmall"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
+                    android:lineSpacingExtra="3dp"
                     android:text="@string/accessibility_consent_recents"
                     android:textColor="?attr/primaryColor" />
 
@@ -53,6 +55,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:lineSpacingExtra="3dp"
                     android:text="@string/accessibility_consent_focus"
                     android:textColor="?attr/primaryColor" />
 
@@ -61,9 +64,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:lineSpacingExtra="3dp"
+                    android:lineSpacingExtra="4dp"
                     android:text="@string/accessibility_consent_data"
-                    android:textColor="?attr/primaryColor" />
+                    android:textColor="?attr/primaryColorTrans80" />
 
             </LinearLayout>
         </ScrollView>
@@ -71,7 +74,8 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="22dp"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <TextView
@@ -79,8 +83,11 @@
                 style="@style/TextSmall"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:paddingVertical="4dp"
+                android:background="@drawable/bg_dialog_option_row"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="10dp"
                 android:text="@string/not_working"
+                android:textColor="?attr/primaryColorTrans80"
                 android:visibility="gone"
                 tools:visibility="visible" />
 
@@ -94,17 +101,27 @@
                 style="@style/TextSmallBold"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="20dp"
-                android:paddingVertical="4dp"
-                android:text="@string/not_now" />
+                android:layout_marginEnd="10dp"
+                android:background="@drawable/bg_dialog_secondary_button"
+                android:minHeight="44dp"
+                android:gravity="center"
+                android:paddingHorizontal="18dp"
+                android:paddingVertical="10dp"
+                android:text="@string/not_now"
+                android:textColor="?attr/primaryColorTrans80" />
 
             <TextView
                 android:id="@+id/actionAccessibility"
                 style="@style/TextSmallBold"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:paddingVertical="4dp"
-                android:text="@string/accessibility_consent_agree" />
+                android:background="@drawable/bg_dialog_primary_button"
+                android:minHeight="44dp"
+                android:gravity="center"
+                android:paddingHorizontal="20dp"
+                android:paddingVertical="10dp"
+                android:text="@string/accessibility_consent_agree"
+                android:textColor="?attr/primaryInverseColor" />
 
         </LinearLayout>
 

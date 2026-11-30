@@ -6,15 +6,21 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import sukun.minimalist.app.launcher.com.BuildConfig
+import sukun.minimalist.app.launcher.com.MainActivity
 import sukun.minimalist.app.launcher.com.R
 import sukun.minimalist.app.launcher.com.data.Prefs
 
 class MyAccessibilityService : AccessibilityService() {
     private val prefs by lazy { Prefs(applicationContext) }
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingBlockRunnable: Runnable? = null
     private var notificationShadeActive = false
     private var lastBlockedPackage: String? = null
+    private var lastReturnHomeAtMs = 0L
     private var actionReceiverRegistered = false
     private var focusAllowedPackages: Set<String>? = null
     private var focusAllowedPackagesKey: String? = null
@@ -40,31 +46,82 @@ class MyAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val packageName = event.packageName?.toString().orEmpty()
         updateNotificationShadeState(packageName, event.eventType)
-        if (shouldBlockPackage(packageName, event)) {
-            notificationShadeActive = false
-            lastBlockedPackage = packageName
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (shouldBlockPackage(packageName, event)) {
+                scheduleReturnToSukunHome(packageName)
+                return
+            } else if (packageName.isNotBlank() && packageName != SYSTEM_UI_PACKAGE) {
+                // User is in Sukun or an allowed app — cancel any pending block from a transient transition
+                cancelPendingBlock()
+            }
         }
 
         handleGestureAction(event)
     }
 
     override fun onInterrupt() {
+        cancelPendingBlock()
     }
 
     override fun onDestroy() {
+        cancelPendingBlock()
         unregisterActionReceiver()
         super.onDestroy()
     }
 
+    private fun cancelPendingBlock() {
+        pendingBlockRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingBlockRunnable = null
+    }
+
+    private fun scheduleReturnToSukunHome(blockedPkg: String) {
+        cancelPendingBlock()
+        val runnable = Runnable {
+            pendingBlockRunnable = null
+            if (!prefs.isFocusModeActive()) return@Runnable
+            notificationShadeActive = false
+            lastBlockedPackage = blockedPkg
+            returnToSukunHome()
+        }
+        pendingBlockRunnable = runnable
+        // Short 180ms delay lets transient gesture animations / IME / Recents settle without flickering
+        mainHandler.postDelayed(runnable, 180L)
+    }
+
     private fun handleGestureAction(event: AccessibilityEvent) {
+        if (event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED ||
+            event.packageName?.toString() != packageName
+        ) {
+            return
+        }
         val description = event.contentDescription?.toString()
             ?: event.source?.contentDescription?.toString()
             ?: return
         when (description) {
             getString(R.string.lock_layout_description) -> lockScreen()
             getString(R.string.recents_layout_description) -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+        }
+    }
+
+    private fun returnToSukunHome() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastReturnHomeAtMs < 1200L) return
+        lastReturnHomeAtMs = now
+        if (isSukunDefault(applicationContext)) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        } else {
+            try {
+                val intent = Intent(applicationContext, MainActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                }
+                startActivity(intent)
+            } catch (_: Exception) {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            }
         }
     }
 
@@ -76,20 +133,27 @@ class MyAccessibilityService : AccessibilityService() {
 
     private fun shouldBlockPackage(packageName: String, event: AccessibilityEvent): Boolean {
         if (!prefs.isFocusModeActive() || packageName.isBlank()) return false
+        // Only evaluate blocking on window-state changes so continuous content/animation events
+        // (status bar updates, gesture bar / Recents transitions, keyboards) never trigger loops.
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            return false
+        }
         if (packageName == SYSTEM_UI_PACKAGE) {
-            return !prefs.canOpenNotificationsInFocusMode()
+            val className = event.className?.toString().orEmpty()
+            // Match only actual notification shade / quick settings panels — never generic FrameLayout
+            // (which matches volume slider, screenshot preview, power menu, and gesture bar ripples).
+            val isNotificationShade = className.contains("NotificationShade", ignoreCase = true) ||
+                className.contains("NotificationPanel", ignoreCase = true) ||
+                className.contains("ShadeWindow", ignoreCase = true) ||
+                className.contains("StatusBarWindow", ignoreCase = true) ||
+                className.contains("QuickSettings", ignoreCase = true)
+            return isNotificationShade && !prefs.canOpenNotificationsInFocusMode()
         }
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && packageName == lastBlockedPackage) {
-            return true
+        val allowed = focusModeAllowedPackages()
+        if (packageName in allowed) {
+            return false
         }
-        if (notificationShadeActive
-            && packageName != BuildConfig.APPLICATION_ID
-            && packageName != ANDROID_PACKAGE
-            && packageName != SYSTEM_UI_PACKAGE
-        ) {
-            return true
-        }
-        return packageName !in focusModeAllowedPackages()
+        return true
     }
 
     private fun updateNotificationShadeState(packageName: String, eventType: Int) {
@@ -98,17 +162,8 @@ class MyAccessibilityService : AccessibilityService() {
             return
         }
         when {
-            packageName == SYSTEM_UI_PACKAGE && (
-                eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-                    eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
-                    eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
-                    eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
-                ) -> {
+            packageName == SYSTEM_UI_PACKAGE && eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 notificationShadeActive = true
-                if (!prefs.canOpenNotificationsInFocusMode()) {
-                    lastBlockedPackage = null
-                    performGlobalAction(GLOBAL_ACTION_HOME)
-                }
             }
 
             packageName == BuildConfig.APPLICATION_ID || packageName == ANDROID_PACKAGE -> {

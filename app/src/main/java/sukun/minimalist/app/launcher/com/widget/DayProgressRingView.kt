@@ -1,8 +1,8 @@
 package sukun.minimalist.app.launcher.com.widget
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
@@ -10,7 +10,9 @@ import android.view.View
 import androidx.core.graphics.ColorUtils
 import sukun.minimalist.app.launcher.com.R
 import sukun.minimalist.app.launcher.com.helper.getColorFromAttr
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 
 class DayProgressRingView @JvmOverloads constructor(
     context: Context,
@@ -27,8 +29,50 @@ class DayProgressRingView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
+    private val tipGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val tipDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
 
     private var elapsedFraction: Float = 0f
+    private var tipRadius: Float = 0f
+
+    init {
+        refreshThemeColors()
+    }
+
+    private fun refreshThemeColors() {
+        val ringColor = context.getColorFromAttr(R.attr.primaryColor)
+        trackPaint.color = ColorUtils.setAlphaComponent(ringColor, 46)
+        progressPaint.color = ColorUtils.setAlphaComponent(ringColor, 235)
+        tipGlowPaint.color = ColorUtils.setAlphaComponent(ringColor, 64)
+        tipDotPaint.color = ringColor
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        refreshThemeColors()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        refreshThemeColors()
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val minDim = min(w, h)
+        val strokeWidth = minDim * 0.022f
+        trackPaint.strokeWidth = strokeWidth
+        progressPaint.strokeWidth = strokeWidth
+        tipRadius = strokeWidth * 0.95f
+
+        val inset = strokeWidth / 2f + minDim * 0.08f
+        ringBounds.set(inset, inset, w - inset, h - inset)
+    }
 
     fun setElapsedFraction(value: Float) {
         val boundedValue = value.coerceIn(0f, 1f)
@@ -39,20 +83,19 @@ class DayProgressRingView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val ringColor = context.getColorFromAttr(R.attr.primaryColor)
-        trackPaint.color = ColorUtils.setAlphaComponent(ringColor, 70)
-        progressPaint.color = ringColor
-
-        val strokeWidth = min(width, height) * 0.028f
-        trackPaint.strokeWidth = strokeWidth
-        progressPaint.strokeWidth = strokeWidth
-
-        val inset = strokeWidth / 2f + min(width, height) * 0.08f
-        ringBounds.set(inset, inset, width - inset, height - inset)
+        if (ringBounds.isEmpty) return
 
         val startAngle = 110f
         val totalSweep = 320f
+        val activeSweep = totalSweep * elapsedFraction
         canvas.drawArc(ringBounds, startAngle, totalSweep, false, trackPaint)
-        canvas.drawArc(ringBounds, startAngle, totalSweep * elapsedFraction, false, progressPaint)
+        if (activeSweep > 0.5f) {
+            canvas.drawArc(ringBounds, startAngle, activeSweep, false, progressPaint)
+            val endAngleRad = Math.toRadians((startAngle + activeSweep).toDouble())
+            val cx = ringBounds.centerX() + (ringBounds.width() / 2f) * cos(endAngleRad).toFloat()
+            val cy = ringBounds.centerY() + (ringBounds.height() / 2f) * sin(endAngleRad).toFloat()
+            canvas.drawCircle(cx, cy, tipRadius * 1.9f, tipGlowPaint)
+            canvas.drawCircle(cx, cy, tipRadius, tipDotPaint)
+        }
     }
 }

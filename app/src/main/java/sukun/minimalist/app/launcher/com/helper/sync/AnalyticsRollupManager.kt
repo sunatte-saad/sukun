@@ -20,14 +20,24 @@ object AnalyticsRollupManager {
 
     fun ensureCurrent(context: Context) {
         val prefs = Prefs(context)
+        val prayerRaw = prefs.prayerRollupJson
         loadPrayerRollup(prefs).also { rollup ->
+            val before = rollup.toJson().toString()
             rollup.rolloverIfNeeded()
-            savePrayerRollup(prefs, rollup)
+            val after = rollup.toJson().toString()
+            if (prayerRaw.isBlank() || after != before) {
+                prefs.prayerRollupJson = after
+            }
         }
         if (prefs.showScreenTimeOnHome || prefs.screenTimeRollupJson.isNotBlank()) {
+            val screenTimeRaw = prefs.screenTimeRollupJson
             loadScreenTimeRollup(prefs).also { rollup ->
+                val before = rollup.toJson().toString()
                 rollup.rolloverIfNeeded()
-                saveScreenTimeRollup(prefs, rollup)
+                val after = rollup.toJson().toString()
+                if (screenTimeRaw.isBlank() || after != before) {
+                    prefs.screenTimeRollupJson = after
+                }
             }
         }
         reconcilePrayerAnalytics(context)

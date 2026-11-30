@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="?attr/primaryInverseColor" />
+    <solid android:color="?attr/dialogShadeColor" />
     <corners
-        android:topLeftRadius="24dp"
-        android:topRightRadius="24dp" />
+        android:topLeftRadius="28dp"
+        android:topRightRadius="28dp" />
+    <stroke
+        android:width="0.75dp"
+        android:color="?attr/dividerColor" />
 </shape>

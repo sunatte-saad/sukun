@@ -28,18 +28,33 @@
     <color name="blackInverseTrans80">#CCFFFFFF</color>
     <color name="blackInverseTrans90">#E6FFFFFF</color>
 
-    <!-- Dark-theme type and icons. Same cream as the first-run hold screen. -->
+    <!-- Dark-theme type and icons. Warm cream editorial tone. -->
     <color name="cream">#F3EBE0</color>
     <color name="creamTrans80">#CCF3EBE0</color>
     <color name="creamTrans70">#B3F3EBE0</color>
+    <color name="creamTrans35">#59F3EBE0</color>
 
-    <!-- Light-theme type and icons. Warm ink, not pure black. -->
+    <!-- Light-theme type and icons. Warm charcoal ink, not harsh pure black. -->
     <color name="ink">#1C1916</color>
     <color name="inkTrans80">#CC1C1916</color>
     <color name="inkTrans70">#B31C1916</color>
+    <color name="inkTrans35">#591C1916</color>
+
+    <!-- Warm elevated surfaces & hairline dividers -->
+    <color name="surface_dark_card">#17F3EBE0</color>
+    <color name="surface_dark_card_subtle">#0DF3EBE0</color>
+    <color name="surface_dark_dialog">#F5141311</color>
+    <color name="divider_dark">#24F3EBE0</color>
+    <color name="ripple_dark">#24F3EBE0</color>
+
+    <color name="surface_light_card">#0D1C1916</color>
+    <color name="surface_light_card_subtle">#081C1916</color>
+    <color name="surface_light_dialog">#FAFAF8F4</color>
+    <color name="divider_light">#1C1C1916</color>
+    <color name="ripple_light">#1A1C1916</color>
 
     <!-- Full-screen overlays for app drawer, settings, etc. -->
-    <color name="scrim_dark">#B3000000</color>
-    <color name="scrim_light">#EBFFFFFF</color>
+    <color name="scrim_dark">#DB0B0A09</color>
+    <color name="scrim_light">#F2F6F3EE</color>
 
 </resources>

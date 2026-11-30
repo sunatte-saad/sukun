@@ -12,6 +12,7 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 class Prefs(context: Context) {
     private val PREFS_FILENAME = "sukun.minimalist.app.launcher.com"
@@ -32,6 +33,7 @@ class Prefs(context: Context) {
     private val HOME_ALIGNMENT = "HOME_ALIGNMENT"
     private val HOME_BOTTOM_ALIGNMENT = "HOME_BOTTOM_ALIGNMENT"
     private val SHOW_HOME_APP_ICONS = "SHOW_HOME_APP_ICONS"
+    private val MONOCHROME_ICONS = "MONOCHROME_ICONS"
     private val APP_LABEL_ALIGNMENT = "APP_LABEL_ALIGNMENT"
     private val STATUS_BAR = "STATUS_BAR"
     private val DATE_TIME_VISIBILITY = "DATE_TIME_VISIBILITY"
@@ -236,123 +238,126 @@ class Prefs(context: Context) {
      * Accept and self-heal legacy/restored numeric values instead of letting getLong throw.
      */
     private fun getLongCompat(key: String, defaultValue: Long): Long {
-        val stored = prefs.all[key] ?: return defaultValue
-        val value = when (stored) {
-            is Long -> return stored
-            is Number -> stored.toLong()
-            is String -> stored.toLongOrNull() ?: return defaultValue
-            else -> return defaultValue
+        try {
+            return prefs.getLong(key, defaultValue)
+        } catch (_: ClassCastException) {
+            val stored = prefs.all[key] ?: return defaultValue
+            val value = when (stored) {
+                is Number -> stored.toLong()
+                is String -> stored.toLongOrNull() ?: return defaultValue
+                else -> return defaultValue
+            }
+            prefs.edit { putLong(key, value) }
+            return value
         }
-        prefs.edit { putLong(key, value) }
-        return value
     }
 
     var firstOpen: Boolean
         get() = prefs.getBoolean(FIRST_OPEN, true)
-        set(value) = prefs.edit { putBoolean(FIRST_OPEN, value).apply() }
+        set(value) = prefs.edit { putBoolean(FIRST_OPEN, value) }
 
     var firstOpenTime: Long
         get() = getLongCompat(FIRST_OPEN_TIME, 0L)
-        set(value) = prefs.edit { putLong(FIRST_OPEN_TIME, value).apply() }
+        set(value) = prefs.edit { putLong(FIRST_OPEN_TIME, value) }
 
     var firstSettingsOpen: Boolean
         get() = prefs.getBoolean(FIRST_SETTINGS_OPEN, true)
-        set(value) = prefs.edit { putBoolean(FIRST_SETTINGS_OPEN, value).apply() }
+        set(value) = prefs.edit { putBoolean(FIRST_SETTINGS_OPEN, value) }
 
     // Whether the onboarding "Sign in with Google" prompt has been shown/dismissed
     var signInPromptShown: Boolean
         get() = prefs.getBoolean(SIGN_IN_PROMPT_SHOWN, false)
-        set(value) = prefs.edit { putBoolean(SIGN_IN_PROMPT_SHOWN, value).apply() }
+        set(value) = prefs.edit { putBoolean(SIGN_IN_PROMPT_SHOWN, value) }
 
     var premiumNudgeShown: Boolean
         get() = prefs.getBoolean(PREMIUM_NUDGE_SHOWN, false)
-        set(value) = prefs.edit { putBoolean(PREMIUM_NUDGE_SHOWN, value).apply() }
+        set(value) = prefs.edit { putBoolean(PREMIUM_NUDGE_SHOWN, value) }
 
     var featureNudgeShownIds: Set<String>
         get() = prefs.getStringSet(FEATURE_NUDGE_SHOWN_IDS, emptySet()) ?: emptySet()
-        set(value) = prefs.edit { putStringSet(FEATURE_NUDGE_SHOWN_IDS, value.toSet()).apply() }
+        set(value) = prefs.edit { putStringSet(FEATURE_NUDGE_SHOWN_IDS, value.toSet()) }
 
     var featureNudgeLastShown: Long
         get() = getLongCompat(FEATURE_NUDGE_LAST_SHOWN, 0L)
-        set(value) = prefs.edit { putLong(FEATURE_NUDGE_LAST_SHOWN, value).apply() }
+        set(value) = prefs.edit { putLong(FEATURE_NUDGE_LAST_SHOWN, value) }
 
     /** Time Sukun has been in the foreground, in milliseconds. */
     var foregroundActiveMillis: Long
         get() = getLongCompat(FOREGROUND_ACTIVE_MILLIS, 0L)
-        set(value) = prefs.edit { putLong(FOREGROUND_ACTIVE_MILLIS, value).apply() }
+        set(value) = prefs.edit { putLong(FOREGROUND_ACTIVE_MILLIS, value) }
 
     var trialReminder15dShown: Boolean
         get() = prefs.getBoolean(TRIAL_REMINDER_15D, false)
-        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_15D, value).apply() }
+        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_15D, value) }
 
     var trialReminder7dShown: Boolean
         get() = prefs.getBoolean(TRIAL_REMINDER_7D, false)
-        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_7D, value).apply() }
+        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_7D, value) }
 
     var trialReminder3dShown: Boolean
         get() = prefs.getBoolean(TRIAL_REMINDER_3D, false)
-        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_3D, value).apply() }
+        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_3D, value) }
 
     var trialReminder2dShown: Boolean
         get() = prefs.getBoolean(TRIAL_REMINDER_2D, false)
-        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_2D, value).apply() }
+        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_2D, value) }
 
     var trialReminderLastMorningShown: Boolean
         get() = prefs.getBoolean(TRIAL_REMINDER_LAST_MORNING, false)
-        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_LAST_MORNING, value).apply() }
+        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_LAST_MORNING, value) }
 
     var trialReminderLastEveningShown: Boolean
         get() = prefs.getBoolean(TRIAL_REMINDER_LAST_EVENING, false)
-        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_LAST_EVENING, value).apply() }
+        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_LAST_EVENING, value) }
 
     var trialReminderLastEndShown: Boolean
         get() = prefs.getBoolean(TRIAL_REMINDER_LAST_END, false)
-        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_LAST_END, value).apply() }
+        set(value) = prefs.edit { putBoolean(TRIAL_REMINDER_LAST_END, value) }
 
     var freeTierDefaultsApplied: Boolean
         get() = prefs.getBoolean(FREE_TIER_DEFAULTS_APPLIED, false)
-        set(value) = prefs.edit { putBoolean(FREE_TIER_DEFAULTS_APPLIED, value).apply() }
+        set(value) = prefs.edit { putBoolean(FREE_TIER_DEFAULTS_APPLIED, value) }
 
     var privacyAndSetupComplete: Boolean
         get() = prefs.getBoolean(PRIVACY_AND_SETUP_COMPLETE, false) || signInPromptShown
-        set(value) = prefs.edit { putBoolean(PRIVACY_AND_SETUP_COMPLETE, value).apply() }
+        set(value) = prefs.edit { putBoolean(PRIVACY_AND_SETUP_COMPLETE, value) }
 
     var firstRunIntroComplete: Boolean
         get() = prefs.getBoolean(FIRST_RUN_INTRO_COMPLETE, false)
-        set(value) = prefs.edit { putBoolean(FIRST_RUN_INTRO_COMPLETE, value).apply() }
+        set(value) = prefs.edit { putBoolean(FIRST_RUN_INTRO_COMPLETE, value) }
 
     var pendingPrayerMarkedPopup: Boolean
         get() = prefs.getBoolean(PENDING_PRAYER_MARKED_POPUP, false)
-        set(value) = prefs.edit { putBoolean(PENDING_PRAYER_MARKED_POPUP, value).apply() }
+        set(value) = prefs.edit { putBoolean(PENDING_PRAYER_MARKED_POPUP, value) }
 
     var onboardingComplete: Boolean
         get() = prefs.getBoolean(ONBOARDING_COMPLETE, false)
-        set(value) = prefs.edit { putBoolean(ONBOARDING_COMPLETE, value).apply() }
+        set(value) = prefs.edit { putBoolean(ONBOARDING_COMPLETE, value) }
 
     var onboardingTourActive: Boolean
         get() = prefs.getBoolean(ONBOARDING_TOUR_ACTIVE, false)
-        set(value) = prefs.edit { putBoolean(ONBOARDING_TOUR_ACTIVE, value).apply() }
+        set(value) = prefs.edit { putBoolean(ONBOARDING_TOUR_ACTIVE, value) }
 
     var onboardingTourStep: Int
         get() = prefs.getInt(ONBOARDING_TOUR_STEP, 0)
-        set(value) = prefs.edit { putInt(ONBOARDING_TOUR_STEP, value).apply() }
+        set(value) = prefs.edit { putInt(ONBOARDING_TOUR_STEP, value) }
 
     // Signed-in Google account details (local only — no backend)
     var accountId: String
         get() = prefs.getString(ACCOUNT_ID, "").orEmpty()
-        set(value) = prefs.edit { putString(ACCOUNT_ID, value).apply() }
+        set(value) = prefs.edit { putString(ACCOUNT_ID, value) }
 
     var accountName: String
         get() = prefs.getString(ACCOUNT_NAME, "").orEmpty()
-        set(value) = prefs.edit { putString(ACCOUNT_NAME, value).apply() }
+        set(value) = prefs.edit { putString(ACCOUNT_NAME, value) }
 
     var accountEmail: String
         get() = prefs.getString(ACCOUNT_EMAIL, "").orEmpty()
-        set(value) = prefs.edit { putString(ACCOUNT_EMAIL, value).apply() }
+        set(value) = prefs.edit { putString(ACCOUNT_EMAIL, value) }
 
     var accountPhotoUrl: String
         get() = prefs.getString(ACCOUNT_PHOTO_URL, "").orEmpty()
-        set(value) = prefs.edit { putString(ACCOUNT_PHOTO_URL, value).apply() }
+        set(value) = prefs.edit { putString(ACCOUNT_PHOTO_URL, value) }
 
     val isSignedIn: Boolean
         get() = accountEmail.isNotBlank()
@@ -363,7 +368,6 @@ class Prefs(context: Context) {
             putString(ACCOUNT_NAME, name)
             putString(ACCOUNT_EMAIL, email)
             putString(ACCOUNT_PHOTO_URL, photoUrl)
-            apply()
         }
     }
 
@@ -373,45 +377,57 @@ class Prefs(context: Context) {
             remove(ACCOUNT_NAME)
             remove(ACCOUNT_EMAIL)
             remove(ACCOUNT_PHOTO_URL)
-            apply()
         }
     }
 
     var firstHide: Boolean
         get() = prefs.getBoolean(FIRST_HIDE, true)
-        set(value) = prefs.edit { putBoolean(FIRST_HIDE, value).apply() }
+        set(value) = prefs.edit { putBoolean(FIRST_HIDE, value) }
 
     var userState: String
         get() = prefs.getString(USER_STATE, Constants.UserState.START).toString()
-        set(value) = prefs.edit { putString(USER_STATE, value).apply() }
+        set(value) = prefs.edit { putString(USER_STATE, value) }
 
     var lockModeOn: Boolean
         get() = prefs.getBoolean(LOCK_MODE, false)
-        set(value) = prefs.edit { putBoolean(LOCK_MODE, value).apply() }
+        set(value) = prefs.edit { putBoolean(LOCK_MODE, value) }
 
     var autoShowKeyboard: Boolean
         get() = prefs.getBoolean(AUTO_SHOW_KEYBOARD, true)
-        set(value) = prefs.edit { putBoolean(AUTO_SHOW_KEYBOARD, value).apply() }
+        set(value) = prefs.edit { putBoolean(AUTO_SHOW_KEYBOARD, value) }
 
     var keyboardMessageShown: Boolean
         get() = prefs.getBoolean(KEYBOARD_MESSAGE, false)
-        set(value) = prefs.edit { putBoolean(KEYBOARD_MESSAGE, value).apply() }
+        set(value) = prefs.edit { putBoolean(KEYBOARD_MESSAGE, value) }
 
     var dailyWallpaper: Boolean
         get() = prefs.getBoolean(DAILY_WALLPAPER, true)
-        set(value) = prefs.edit { putBoolean(DAILY_WALLPAPER, value).apply() }
+        set(value) = prefs.edit { putBoolean(DAILY_WALLPAPER, value) }
 
     var dailyWallpaperUrl: String
         get() = prefs.getString(DAILY_WALLPAPER_URL, "").toString()
-        set(value) = prefs.edit { putString(DAILY_WALLPAPER_URL, value).apply() }
+        set(value) = prefs.edit { putString(DAILY_WALLPAPER_URL, value) }
 
     var lastWallpaperUpdateTime: Long
         get() = getLongCompat(LAST_WALLPAPER_UPDATE_TIME, 0L)
-        set(value) = prefs.edit { putLong(LAST_WALLPAPER_UPDATE_TIME, value).apply() }
+        set(value) = prefs.edit { putLong(LAST_WALLPAPER_UPDATE_TIME, value) }
+
+    var lastWallpaperUpdateDate: String
+        get() = prefs.getString("LAST_WALLPAPER_UPDATE_DATE", "") ?: ""
+        set(value) = prefs.edit { putString("LAST_WALLPAPER_UPDATE_DATE", value) }
+
+    fun isDailyWallpaperStaleToday(): Boolean {
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        if (lastWallpaperUpdateDate.isNotBlank()) {
+            return lastWallpaperUpdateDate != today
+        }
+        return lastWallpaperUpdateTime <= 0L ||
+            (System.currentTimeMillis() - lastWallpaperUpdateTime) >= 20 * 60 * 60 * 1000L
+    }
 
     var wallpaperPendingSync: Boolean
         get() = prefs.getBoolean(WALLPAPER_PENDING_SYNC, false)
-        set(value) = prefs.edit { putBoolean(WALLPAPER_PENDING_SYNC, value).apply() }
+        set(value) = prefs.edit { putBoolean(WALLPAPER_PENDING_SYNC, value) }
 
     var homeAppsNum: Int
         get() {
@@ -425,7 +441,7 @@ class Prefs(context: Context) {
             }
             return stored.coerceIn(0, max)
         }
-        set(value) = prefs.edit { putInt(HOME_APPS_NUM, value.coerceIn(0, maxHomeAppsAllowed())).apply() }
+        set(value) = prefs.edit { putInt(HOME_APPS_NUM, value.coerceIn(0, maxHomeAppsAllowed())) }
 
     fun hasAnyHomeApp(): Boolean = highestFilledHomeAppSlot() > 0
 
@@ -448,51 +464,55 @@ class Prefs(context: Context) {
 
     var homeAlignment: Int
         get() = prefs.getInt(HOME_ALIGNMENT, Gravity.START)
-        set(value) = prefs.edit { putInt(HOME_ALIGNMENT, value).apply() }
+        set(value) = prefs.edit { putInt(HOME_ALIGNMENT, value) }
 
     var homeBottomAlignment: Boolean
         get() = prefs.getBoolean(HOME_BOTTOM_ALIGNMENT, false)
-        set(value) = prefs.edit { putBoolean(HOME_BOTTOM_ALIGNMENT, value).apply() }
+        set(value) = prefs.edit { putBoolean(HOME_BOTTOM_ALIGNMENT, value) }
 
     var showHomeAppIcons: Boolean
         get() = prefs.getBoolean(SHOW_HOME_APP_ICONS, true)
-        set(value) = prefs.edit { putBoolean(SHOW_HOME_APP_ICONS, value).apply() }
+        set(value) = prefs.edit { putBoolean(SHOW_HOME_APP_ICONS, value) }
+
+    var monochromeIcons: Boolean
+        get() = prefs.getBoolean(MONOCHROME_ICONS, false)
+        set(value) = prefs.edit { putBoolean(MONOCHROME_ICONS, value) }
 
     var appLabelAlignment: Int
         get() = prefs.getInt(APP_LABEL_ALIGNMENT, Gravity.START)
-        set(value) = prefs.edit { putInt(APP_LABEL_ALIGNMENT, value).apply() }
+        set(value) = prefs.edit { putInt(APP_LABEL_ALIGNMENT, value) }
 
     var showStatusBar: Boolean
         get() = prefs.getBoolean(STATUS_BAR, false)
-        set(value) = prefs.edit { putBoolean(STATUS_BAR, value).apply() }
+        set(value) = prefs.edit { putBoolean(STATUS_BAR, value) }
 
     var dateTimeVisibility: Int
         get() = prefs.getInt(DATE_TIME_VISIBILITY, Constants.DateTime.ON)
-        set(value) = prefs.edit { putInt(DATE_TIME_VISIBILITY, value).apply() }
+        set(value) = prefs.edit { putInt(DATE_TIME_VISIBILITY, value) }
 
     var clockStyle: String
         get() = prefs.getString(CLOCK_STYLE, Constants.ClockStyle.DAY_RING).toString()
-        set(value) = prefs.edit { putString(CLOCK_STYLE, value).apply() }
+        set(value) = prefs.edit { putString(CLOCK_STYLE, value) }
 
     var dayStartHour: Int
         get() = prefs.getInt(DAY_START_HOUR, Constants.DEFAULT_DAY_START_HOUR)
-        set(value) = prefs.edit { putInt(DAY_START_HOUR, value).apply() }
+        set(value) = prefs.edit { putInt(DAY_START_HOUR, value) }
 
     var dayEndHour: Int
         get() = prefs.getInt(DAY_END_HOUR, Constants.DEFAULT_DAY_END_HOUR)
-        set(value) = prefs.edit { putInt(DAY_END_HOUR, value).apply() }
+        set(value) = prefs.edit { putInt(DAY_END_HOUR, value) }
 
     var swipeLeftEnabled: Boolean
         get() = prefs.getBoolean(SWIPE_LEFT_ENABLED, true)
-        set(value) = prefs.edit { putBoolean(SWIPE_LEFT_ENABLED, value).apply() }
+        set(value) = prefs.edit { putBoolean(SWIPE_LEFT_ENABLED, value) }
 
     var swipeRightEnabled: Boolean
         get() = prefs.getBoolean(SWIPE_RIGHT_ENABLED, true)
-        set(value) = prefs.edit { putBoolean(SWIPE_RIGHT_ENABLED, value).apply() }
+        set(value) = prefs.edit { putBoolean(SWIPE_RIGHT_ENABLED, value) }
 
     var appTheme: Int
         get() = prefs.getInt(APP_THEME, AppCompatDelegate.MODE_NIGHT_YES)
-        set(value) = prefs.edit { putInt(APP_THEME, value).apply() }
+        set(value) = prefs.edit { putInt(APP_THEME, value) }
 
     /** Maps legacy \"System\" theme to light or dark based on current device night mode. */
     fun migrateLegacyAppTheme(isDeviceDark: Boolean) {
@@ -503,7 +523,7 @@ class Prefs(context: Context) {
     /** Resolved dark state when [appTheme] is [Constants.THEME_MODE_AMBIENT_LIGHT]. */
     var ambientThemeDark: Boolean
         get() = prefs.getBoolean(AMBIENT_THEME_DARK, true)
-        set(value) = prefs.edit { putBoolean(AMBIENT_THEME_DARK, value).apply() }
+        set(value) = prefs.edit { putBoolean(AMBIENT_THEME_DARK, value) }
 
     fun isAmbientLightTheme(): Boolean = appTheme == Constants.THEME_MODE_AMBIENT_LIGHT
 
@@ -529,135 +549,135 @@ class Prefs(context: Context) {
 
     var appLanguage: String
         get() = prefs.getString(APP_LANGUAGE, "").toString()
-        set(value) = prefs.edit { putString(APP_LANGUAGE, value).apply() }
+        set(value) = prefs.edit { putString(APP_LANGUAGE, value) }
 
     var textSizeScale: Float
-        get() = prefs.getFloat(TEXT_SIZE_SCALE, 1.0f).coerceIn(0.5f, 2.0f)
-        set(value) = prefs.edit { putFloat(TEXT_SIZE_SCALE, value.coerceIn(0.5f, 2.0f)).apply() }
+        get() = prefs.getFloat(TEXT_SIZE_SCALE, 1.15f).coerceIn(0.5f, 2.0f)
+        set(value) = prefs.edit { putFloat(TEXT_SIZE_SCALE, value.coerceIn(0.5f, 2.0f)) }
 
     var hideSetDefaultLauncher: Boolean
         get() = prefs.getBoolean(HIDE_SET_DEFAULT_LAUNCHER, false)
-        set(value) = prefs.edit { putBoolean(HIDE_SET_DEFAULT_LAUNCHER, value).apply() }
+        set(value) = prefs.edit { putBoolean(HIDE_SET_DEFAULT_LAUNCHER, value) }
 
     var appDrawerFastScroller: Boolean
         get() = prefs.getBoolean(APP_DRAWER_FAST_SCROLLER, true)
-        set(value) = prefs.edit { putBoolean(APP_DRAWER_FAST_SCROLLER, value).apply() }
+        set(value) = prefs.edit { putBoolean(APP_DRAWER_FAST_SCROLLER, value) }
 
     var screenTimeLastUpdated: Long
         get() = getLongCompat(SCREEN_TIME_LAST_UPDATED, 0L)
-        set(value) = prefs.edit { putLong(SCREEN_TIME_LAST_UPDATED, value).apply() }
+        set(value) = prefs.edit { putLong(SCREEN_TIME_LAST_UPDATED, value) }
 
     var showScreenTimeOnHome: Boolean
         get() = prefs.getBoolean(SHOW_SCREEN_TIME_ON_HOME, false)
-        set(value) = prefs.edit { putBoolean(SHOW_SCREEN_TIME_ON_HOME, value).apply() }
+        set(value) = prefs.edit { putBoolean(SHOW_SCREEN_TIME_ON_HOME, value) }
 
     fun hasShowScreenTimeOnHomePref(): Boolean = prefs.contains(SHOW_SCREEN_TIME_ON_HOME)
 
     var usageAccessPromptShown: Boolean
         get() = prefs.getBoolean(USAGE_ACCESS_PROMPT_SHOWN, false)
-        set(value) = prefs.edit { putBoolean(USAGE_ACCESS_PROMPT_SHOWN, value).apply() }
+        set(value) = prefs.edit { putBoolean(USAGE_ACCESS_PROMPT_SHOWN, value) }
 
     /** Location was denied during setup; ask once more after [Constants.DEFERRED_LOCATION_PROMPT_DAYS]. */
     var deferredLocationPromptPending: Boolean
         get() = prefs.getBoolean(DEFERRED_LOCATION_PROMPT_PENDING, false)
-        set(value) = prefs.edit { putBoolean(DEFERRED_LOCATION_PROMPT_PENDING, value).apply() }
+        set(value) = prefs.edit { putBoolean(DEFERRED_LOCATION_PROMPT_PENDING, value) }
 
     var launcherRestartTimestamp: Long
         get() = getLongCompat(LAUNCHER_RESTART_TIMESTAMP, 0L)
-        set(value) = prefs.edit { putLong(LAUNCHER_RESTART_TIMESTAMP, value).apply() }
+        set(value) = prefs.edit { putLong(LAUNCHER_RESTART_TIMESTAMP, value) }
 
     var shownOnDayOfYear: Int
         get() = prefs.getInt(SHOWN_ON_DAY_OF_YEAR, 0)
-        set(value) = prefs.edit { putInt(SHOWN_ON_DAY_OF_YEAR, value).apply() }
+        set(value) = prefs.edit { putInt(SHOWN_ON_DAY_OF_YEAR, value) }
 
     var homeButtonShowRecents: Boolean
         get() = prefs.getBoolean(HOME_BUTTON_SHOW_RECENTS, true)
-        set(value) = prefs.edit { putBoolean(HOME_BUTTON_SHOW_RECENTS, value).apply() }
+        set(value) = prefs.edit { putBoolean(HOME_BUTTON_SHOW_RECENTS, value) }
 
     var focusModeEndsAt: Long
         get() = getLongCompat(FOCUS_MODE_ENDS_AT, 0L)
-        set(value) = prefs.edit { putLong(FOCUS_MODE_ENDS_AT, value).apply() }
+        set(value) = prefs.edit { putLong(FOCUS_MODE_ENDS_AT, value) }
 
     var focusModeLastDuration: Long
         get() = getLongCompat(FOCUS_MODE_LAST_DURATION, Constants.FocusModeDuration.FIFTEEN_MIN)
-        set(value) = prefs.edit { putLong(FOCUS_MODE_LAST_DURATION, value).apply() }
+        set(value) = prefs.edit { putLong(FOCUS_MODE_LAST_DURATION, value) }
 
     var focusModeLockNotifications: Boolean
         get() = prefs.getBoolean(FOCUS_MODE_LOCK_NOTIFICATIONS, false)
-        set(value) = prefs.edit { putBoolean(FOCUS_MODE_LOCK_NOTIFICATIONS, value).apply() }
+        set(value) = prefs.edit { putBoolean(FOCUS_MODE_LOCK_NOTIFICATIONS, value) }
 
     /** When true (default), focus mode hides the status bar like before. When false, status bar follows the global setting. */
     var focusModeHideStatusBar: Boolean
         get() = prefs.getBoolean(FOCUS_MODE_HIDE_STATUS_BAR, true)
-        set(value) = prefs.edit { putBoolean(FOCUS_MODE_HIDE_STATUS_BAR, value).apply() }
+        set(value) = prefs.edit { putBoolean(FOCUS_MODE_HIDE_STATUS_BAR, value) }
 
     var showFocusOnHome: Boolean
         get() = prefs.getBoolean(SHOW_FOCUS_ON_HOME, false)
-        set(value) = prefs.edit { putBoolean(SHOW_FOCUS_ON_HOME, value).apply() }
+        set(value) = prefs.edit { putBoolean(SHOW_FOCUS_ON_HOME, value) }
 
     var focusIntroShown: Boolean
         get() = prefs.getBoolean(FOCUS_INTRO_SHOWN, false)
-        set(value) = prefs.edit { putBoolean(FOCUS_INTRO_SHOWN, value).apply() }
+        set(value) = prefs.edit { putBoolean(FOCUS_INTRO_SHOWN, value) }
 
     var doubleTapAction: String
         get() = prefs.getString(DOUBLE_TAP_ACTION, Constants.DoubleTapAction.LOCK).toString()
-        set(value) = prefs.edit { putString(DOUBLE_TAP_ACTION, value).apply() }
+        set(value) = prefs.edit { putString(DOUBLE_TAP_ACTION, value) }
 
     var showWeatherOnHome: Boolean
         get() = prefs.getBoolean(SHOW_WEATHER_ON_HOME, false)
-        set(value) = prefs.edit { putBoolean(SHOW_WEATHER_ON_HOME, value).apply() }
+        set(value) = prefs.edit { putBoolean(SHOW_WEATHER_ON_HOME, value) }
 
     var weatherUnits: String
         get() = prefs.getString(WEATHER_UNITS, Constants.WeatherUnit.CELSIUS).toString()
-        set(value) = prefs.edit { putString(WEATHER_UNITS, value).apply() }
+        set(value) = prefs.edit { putString(WEATHER_UNITS, value) }
 
     var weatherSourceMode: String
         get() = prefs.getString(WEATHER_SOURCE_MODE, Constants.WeatherSource.DEVICE).toString()
-        set(value) = prefs.edit { putString(WEATHER_SOURCE_MODE, value).apply() }
+        set(value) = prefs.edit { putString(WEATHER_SOURCE_MODE, value) }
 
     var weatherLocationQuery: String
         get() = prefs.getString(WEATHER_LOCATION_QUERY, "").toString()
-        set(value) = prefs.edit { putString(WEATHER_LOCATION_QUERY, value).apply() }
+        set(value) = prefs.edit { putString(WEATHER_LOCATION_QUERY, value) }
 
     var weatherLocationLabel: String
         get() = prefs.getString(WEATHER_LOCATION_LABEL, "").toString()
-        set(value) = prefs.edit { putString(WEATHER_LOCATION_LABEL, value).apply() }
+        set(value) = prefs.edit { putString(WEATHER_LOCATION_LABEL, value) }
 
     var weatherLatitude: String
         get() = prefs.getString(WEATHER_LATITUDE, "").toString()
-        set(value) = prefs.edit { putString(WEATHER_LATITUDE, value).apply() }
+        set(value) = prefs.edit { putString(WEATHER_LATITUDE, value) }
 
     var weatherLongitude: String
         get() = prefs.getString(WEATHER_LONGITUDE, "").toString()
-        set(value) = prefs.edit { putString(WEATHER_LONGITUDE, value).apply() }
+        set(value) = prefs.edit { putString(WEATHER_LONGITUDE, value) }
 
     var weatherTemperatureText: String
         get() = prefs.getString(WEATHER_TEMPERATURE_TEXT, "").toString()
-        set(value) = prefs.edit { putString(WEATHER_TEMPERATURE_TEXT, value).apply() }
+        set(value) = prefs.edit { putString(WEATHER_TEMPERATURE_TEXT, value) }
 
     var weatherConditionText: String
         get() = prefs.getString(WEATHER_CONDITION_TEXT, "").toString()
-        set(value) = prefs.edit { putString(WEATHER_CONDITION_TEXT, value).apply() }
+        set(value) = prefs.edit { putString(WEATHER_CONDITION_TEXT, value) }
 
     var weatherPrecipitationText: String
         get() = prefs.getString(WEATHER_PRECIPITATION_TEXT, "").toString()
-        set(value) = prefs.edit { putString(WEATHER_PRECIPITATION_TEXT, value).apply() }
+        set(value) = prefs.edit { putString(WEATHER_PRECIPITATION_TEXT, value) }
 
     var weatherLastUpdated: Long
         get() = getLongCompat(WEATHER_LAST_UPDATED, 0L)
-        set(value) = prefs.edit { putLong(WEATHER_LAST_UPDATED, value).apply() }
+        set(value) = prefs.edit { putLong(WEATHER_LAST_UPDATED, value) }
 
     var showPrayerOnHome: Boolean
         get() = prefs.getBoolean(SHOW_PRAYER_ON_HOME, false)
-        set(value) = prefs.edit { putBoolean(SHOW_PRAYER_ON_HOME, value).apply() }
+        set(value) = prefs.edit { putBoolean(SHOW_PRAYER_ON_HOME, value) }
 
     var isProUser: Boolean
         get() = prefs.getBoolean(PRO_USER, false)
-        set(value) = prefs.edit { putBoolean(PRO_USER, value).apply() }
+        set(value) = prefs.edit { putBoolean(PRO_USER, value) }
 
     var proPurchaseToken: String
         get() = prefs.getString(PRO_PURCHASE_TOKEN, "").toString()
-        set(value) = prefs.edit { putString(PRO_PURCHASE_TOKEN, value).apply() }
+        set(value) = prefs.edit { putString(PRO_PURCHASE_TOKEN, value) }
 
     fun unlockPremium(token: String? = null) {
         isProUser = true
@@ -671,103 +691,103 @@ class Prefs(context: Context) {
 
     var showDailyNotesOnHome: Boolean
         get() = prefs.getBoolean(SHOW_DAILY_NOTES_ON_HOME, false)
-        set(value) = prefs.edit { putBoolean(SHOW_DAILY_NOTES_ON_HOME, value).apply() }
+        set(value) = prefs.edit { putBoolean(SHOW_DAILY_NOTES_ON_HOME, value) }
 
     var showRemindersOnHome: Boolean
         get() = prefs.getBoolean(SHOW_REMINDERS_ON_HOME, true)
-        set(value) = prefs.edit { putBoolean(SHOW_REMINDERS_ON_HOME, value).apply() }
+        set(value) = prefs.edit { putBoolean(SHOW_REMINDERS_ON_HOME, value) }
 
     var dailyNotesList: String
         get() = prefs.getString(DAILY_NOTES_LIST, "").toString()
-        set(value) = prefs.edit { putString(DAILY_NOTES_LIST, value).apply() }
+        set(value) = prefs.edit { putString(DAILY_NOTES_LIST, value) }
 
     var showTodoOnHome: Boolean
         get() = prefs.getBoolean(SHOW_TODO_ON_HOME, true)
-        set(value) = prefs.edit { putBoolean(SHOW_TODO_ON_HOME, value).apply() }
+        set(value) = prefs.edit { putBoolean(SHOW_TODO_ON_HOME, value) }
 
     var todoItemsJson: String
         get() = prefs.getString(TODO_ITEMS_JSON, "").toString()
-        set(value) = prefs.edit { putString(TODO_ITEMS_JSON, value).apply() }
+        set(value) = prefs.edit { putString(TODO_ITEMS_JSON, value) }
 
     var prayerSourceMode: String
         get() = prefs.getString(PRAYER_SOURCE_MODE, Constants.PrayerSource.DEVICE).toString()
-        set(value) = prefs.edit { putString(PRAYER_SOURCE_MODE, value).apply() }
+        set(value) = prefs.edit { putString(PRAYER_SOURCE_MODE, value) }
 
     var prayerLocationQuery: String
         get() = prefs.getString(PRAYER_LOCATION_QUERY, "").toString()
-        set(value) = prefs.edit { putString(PRAYER_LOCATION_QUERY, value).apply() }
+        set(value) = prefs.edit { putString(PRAYER_LOCATION_QUERY, value) }
 
     var prayerLocationLabel: String
         get() = prefs.getString(PRAYER_LOCATION_LABEL, "").toString()
-        set(value) = prefs.edit { putString(PRAYER_LOCATION_LABEL, value).apply() }
+        set(value) = prefs.edit { putString(PRAYER_LOCATION_LABEL, value) }
 
     var prayerLatitude: String
         get() = prefs.getString(PRAYER_LATITUDE, "").toString()
-        set(value) = prefs.edit { putString(PRAYER_LATITUDE, value).apply() }
+        set(value) = prefs.edit { putString(PRAYER_LATITUDE, value) }
 
     var prayerLongitude: String
         get() = prefs.getString(PRAYER_LONGITUDE, "").toString()
-        set(value) = prefs.edit { putString(PRAYER_LONGITUDE, value).apply() }
+        set(value) = prefs.edit { putString(PRAYER_LONGITUDE, value) }
 
     var prayerNextKey: String
         get() = prefs.getString(PRAYER_NEXT_KEY, "").toString()
-        set(value) = prefs.edit { putString(PRAYER_NEXT_KEY, value).apply() }
+        set(value) = prefs.edit { putString(PRAYER_NEXT_KEY, value) }
 
     var prayerNextAt: Long
         get() = getLongCompat(PRAYER_NEXT_AT, 0L)
-        set(value) = prefs.edit { putLong(PRAYER_NEXT_AT, value).apply() }
+        set(value) = prefs.edit { putLong(PRAYER_NEXT_AT, value) }
 
     var prayerDisplayTime: String
         get() = prefs.getString(PRAYER_DISPLAY_TIME, "").toString()
-        set(value) = prefs.edit { putString(PRAYER_DISPLAY_TIME, value).apply() }
+        set(value) = prefs.edit { putString(PRAYER_DISPLAY_TIME, value) }
 
     var prayerLastUpdated: Long
         get() = getLongCompat(PRAYER_LAST_UPDATED, 0L)
-        set(value) = prefs.edit { putLong(PRAYER_LAST_UPDATED, value).apply() }
+        set(value) = prefs.edit { putLong(PRAYER_LAST_UPDATED, value) }
 
     var azanEnabled: Boolean
         get() = prefs.getBoolean(AZAN_ENABLED, false)
-        set(value) = prefs.edit { putBoolean(AZAN_ENABLED, value).apply() }
+        set(value) = prefs.edit { putBoolean(AZAN_ENABLED, value) }
 
     var azanSound: String
         get() = prefs.getString(AZAN_SOUND, Constants.AzanSound.OFF).toString()
-        set(value) = prefs.edit { putString(AZAN_SOUND, value).apply() }
+        set(value) = prefs.edit { putString(AZAN_SOUND, value) }
 
     var azanCustomUri: String
         get() = prefs.getString(AZAN_CUSTOM_URI, "").toString()
-        set(value) = prefs.edit { putString(AZAN_CUSTOM_URI, value).apply() }
+        set(value) = prefs.edit { putString(AZAN_CUSTOM_URI, value) }
 
     var hourlyChimeEnabled: Boolean
         get() = prefs.getBoolean(HOURLY_CHIME_ENABLED, true)
-        set(value) = prefs.edit { putBoolean(HOURLY_CHIME_ENABLED, value).apply() }
+        set(value) = prefs.edit { putBoolean(HOURLY_CHIME_ENABLED, value) }
 
     var hourlyChimeStartHour: Int
         get() = prefs.getInt(HOURLY_CHIME_START_HOUR, Constants.HourlyChime.DEFAULT_START_HOUR)
-        set(value) = prefs.edit { putInt(HOURLY_CHIME_START_HOUR, value).apply() }
+        set(value) = prefs.edit { putInt(HOURLY_CHIME_START_HOUR, value) }
 
     var hourlyChimeEndHour: Int
         get() = prefs.getInt(HOURLY_CHIME_END_HOUR, Constants.HourlyChime.DEFAULT_END_HOUR)
-        set(value) = prefs.edit { putInt(HOURLY_CHIME_END_HOUR, value).apply() }
+        set(value) = prefs.edit { putInt(HOURLY_CHIME_END_HOUR, value) }
 
     var hourlyChimeStyle: String
         get() = prefs.getString(HOURLY_CHIME_STYLE, Constants.ChimeStyle.AUTO).toString()
-        set(value) = prefs.edit { putString(HOURLY_CHIME_STYLE, value).apply() }
+        set(value) = prefs.edit { putString(HOURLY_CHIME_STYLE, value) }
 
     var hourlyChimeSound: String
         get() = prefs.getString(HOURLY_CHIME_SOUND, Constants.ChimeSound.BUNDLED).toString()
-        set(value) = prefs.edit { putString(HOURLY_CHIME_SOUND, value).apply() }
+        set(value) = prefs.edit { putString(HOURLY_CHIME_SOUND, value) }
 
     var hourlyChimeCustomUri: String
         get() = prefs.getString(HOURLY_CHIME_CUSTOM_URI, "").toString()
-        set(value) = prefs.edit { putString(HOURLY_CHIME_CUSTOM_URI, value).apply() }
+        set(value) = prefs.edit { putString(HOURLY_CHIME_CUSTOM_URI, value) }
 
     var remindersJson: String
         get() = prefs.getString(REMINDERS_JSON, "").toString()
-        set(value) = prefs.edit { putString(REMINDERS_JSON, value).apply() }
+        set(value) = prefs.edit { putString(REMINDERS_JSON, value) }
 
     var hiddenApps: MutableSet<String>
-        get() = prefs.getStringSet(HIDDEN_APPS, mutableSetOf()) as MutableSet<String>
-        set(value) = prefs.edit { putStringSet(HIDDEN_APPS, value).apply() }
+        get() = prefs.getStringSet(HIDDEN_APPS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        set(value) = prefs.edit { putStringSet(HIDDEN_APPS, value.toSet()) }
 
     var recentApps: List<String>
         get() = prefs.getString(RECENT_APPS, "")
@@ -775,7 +795,7 @@ class Prefs(context: Context) {
             .split(",")
             .map { it.trim() }
             .filter { it.isNotBlank() }
-        set(value) = prefs.edit { putString(RECENT_APPS, value.joinToString(",")).apply() }
+        set(value) = prefs.edit { putString(RECENT_APPS, value.joinToString(",")) }
 
     /** Settings card keys in the order the user arranged them. */
     var settingsSectionOrder: List<String>
@@ -784,7 +804,7 @@ class Prefs(context: Context) {
             .split(",")
             .map { it.trim() }
             .filter { it.isNotBlank() }
-        set(value) = prefs.edit { putString(SETTINGS_SECTION_ORDER, value.joinToString(",")).apply() }
+        set(value) = prefs.edit { putString(SETTINGS_SECTION_ORDER, value.joinToString(",")) }
 
     /** Settings card keys the user pinned to a full-width row. */
     var settingsSectionWide: Set<String>
@@ -794,316 +814,316 @@ class Prefs(context: Context) {
             ?.filter { it.isNotBlank() }
             ?.toSet()
             ?: emptySet()
-        set(value) = prefs.edit { putString(SETTINGS_SECTION_WIDE, value.joinToString(",")).apply() }
+        set(value) = prefs.edit { putString(SETTINGS_SECTION_WIDE, value.joinToString(",")) }
 
     /** Key of the settings card currently expanded, or blank when all are collapsed. */
     var settingsExpandedSection: String
         get() = prefs.getString(SETTINGS_SECTION_EXPANDED, "").orEmpty()
-        set(value) = prefs.edit { putString(SETTINGS_SECTION_EXPANDED, value).apply() }
+        set(value) = prefs.edit { putString(SETTINGS_SECTION_EXPANDED, value) }
 
     var hiddenAppsUpdated: Boolean
         get() = prefs.getBoolean(HIDDEN_APPS_UPDATED, false)
-        set(value) = prefs.edit { putBoolean(HIDDEN_APPS_UPDATED, value).apply() }
+        set(value) = prefs.edit { putBoolean(HIDDEN_APPS_UPDATED, value) }
 
     var toShowHintCounter: Int
         get() = prefs.getInt(SHOW_HINT_COUNTER, 1)
-        set(value) = prefs.edit { putInt(SHOW_HINT_COUNTER, value).apply() }
+        set(value) = prefs.edit { putInt(SHOW_HINT_COUNTER, value) }
 
     var aboutClicked: Boolean
         get() = prefs.getBoolean(ABOUT_CLICKED, false)
-        set(value) = prefs.edit { putBoolean(ABOUT_CLICKED, value).apply() }
+        set(value) = prefs.edit { putBoolean(ABOUT_CLICKED, value) }
 
     var rateClicked: Boolean
         get() = prefs.getBoolean(RATE_CLICKED, false)
-        set(value) = prefs.edit { putBoolean(RATE_CLICKED, value).apply() }
+        set(value) = prefs.edit { putBoolean(RATE_CLICKED, value) }
 
     var wallpaperMsgShown: Boolean
         get() = prefs.getBoolean(WALLPAPER_MSG_SHOWN, false)
-        set(value) = prefs.edit { putBoolean(WALLPAPER_MSG_SHOWN, value).apply() }
+        set(value) = prefs.edit { putBoolean(WALLPAPER_MSG_SHOWN, value) }
 
     var shareShownTime: Long
         get() = getLongCompat(SHARE_SHOWN_TIME, 0L)
-        set(value) = prefs.edit { putLong(SHARE_SHOWN_TIME, value).apply() }
+        set(value) = prefs.edit { putLong(SHARE_SHOWN_TIME, value) }
 
     var swipeDownAction: Int
         get() = prefs.getInt(SWIPE_DOWN_ACTION, Constants.SwipeDownAction.NOTIFICATIONS)
-        set(value) = prefs.edit { putInt(SWIPE_DOWN_ACTION, value).apply() }
+        set(value) = prefs.edit { putInt(SWIPE_DOWN_ACTION, value) }
 
     var appName1: String
         get() = prefs.getString(APP_NAME_1, "").toString()
-        set(value) = prefs.edit { putString(APP_NAME_1, value).apply() }
+        set(value) = prefs.edit { putString(APP_NAME_1, value) }
 
     var appName2: String
         get() = prefs.getString(APP_NAME_2, "").toString()
-        set(value) = prefs.edit { putString(APP_NAME_2, value).apply() }
+        set(value) = prefs.edit { putString(APP_NAME_2, value) }
 
     var appName3: String
         get() = prefs.getString(APP_NAME_3, "").toString()
-        set(value) = prefs.edit { putString(APP_NAME_3, value).apply() }
+        set(value) = prefs.edit { putString(APP_NAME_3, value) }
 
     var appName4: String
         get() = prefs.getString(APP_NAME_4, "").toString()
-        set(value) = prefs.edit { putString(APP_NAME_4, value).apply() }
+        set(value) = prefs.edit { putString(APP_NAME_4, value) }
 
     var appName5: String
         get() = prefs.getString(APP_NAME_5, "").toString()
-        set(value) = prefs.edit { putString(APP_NAME_5, value).apply() }
+        set(value) = prefs.edit { putString(APP_NAME_5, value) }
 
     var appName6: String
         get() = prefs.getString(APP_NAME_6, "").toString()
-        set(value) = prefs.edit { putString(APP_NAME_6, value).apply() }
+        set(value) = prefs.edit { putString(APP_NAME_6, value) }
 
     var appName7: String
         get() = prefs.getString(APP_NAME_7, "").toString()
-        set(value) = prefs.edit { putString(APP_NAME_7, value).apply() }
+        set(value) = prefs.edit { putString(APP_NAME_7, value) }
 
     var appName8: String
         get() = prefs.getString(APP_NAME_8, "").toString()
-        set(value) = prefs.edit { putString(APP_NAME_8, value).apply() }
+        set(value) = prefs.edit { putString(APP_NAME_8, value) }
 
     var appPackage1: String
         get() = prefs.getString(APP_PACKAGE_1, "").toString()
-        set(value) = prefs.edit { putString(APP_PACKAGE_1, value).apply() }
+        set(value) = prefs.edit { putString(APP_PACKAGE_1, value) }
 
     var appPackage2: String
         get() = prefs.getString(APP_PACKAGE_2, "").toString()
-        set(value) = prefs.edit { putString(APP_PACKAGE_2, value).apply() }
+        set(value) = prefs.edit { putString(APP_PACKAGE_2, value) }
 
     var appPackage3: String
         get() = prefs.getString(APP_PACKAGE_3, "").toString()
-        set(value) = prefs.edit { putString(APP_PACKAGE_3, value).apply() }
+        set(value) = prefs.edit { putString(APP_PACKAGE_3, value) }
 
     var appPackage4: String
         get() = prefs.getString(APP_PACKAGE_4, "").toString()
-        set(value) = prefs.edit { putString(APP_PACKAGE_4, value).apply() }
+        set(value) = prefs.edit { putString(APP_PACKAGE_4, value) }
 
     var appPackage5: String
         get() = prefs.getString(APP_PACKAGE_5, "").toString()
-        set(value) = prefs.edit { putString(APP_PACKAGE_5, value).apply() }
+        set(value) = prefs.edit { putString(APP_PACKAGE_5, value) }
 
     var appPackage6: String
         get() = prefs.getString(APP_PACKAGE_6, "").toString()
-        set(value) = prefs.edit { putString(APP_PACKAGE_6, value).apply() }
+        set(value) = prefs.edit { putString(APP_PACKAGE_6, value) }
 
     var appPackage7: String
         get() = prefs.getString(APP_PACKAGE_7, "").toString()
-        set(value) = prefs.edit { putString(APP_PACKAGE_7, value).apply() }
+        set(value) = prefs.edit { putString(APP_PACKAGE_7, value) }
 
     var appPackage8: String
         get() = prefs.getString(APP_PACKAGE_8, "").toString()
-        set(value) = prefs.edit { putString(APP_PACKAGE_8, value).apply() }
+        set(value) = prefs.edit { putString(APP_PACKAGE_8, value) }
 
     var appActivityClassName1: String?
         get() = prefs.getString(APP_ACTIVITY_CLASS_NAME_1, null)
-        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_1, value).apply() }
+        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_1, value) }
 
     var appActivityClassName2: String?
         get() = prefs.getString(APP_ACTIVITY_CLASS_NAME_2, null)
-        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_2, value).apply() }
+        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_2, value) }
 
     var appActivityClassName3: String?
         get() = prefs.getString(APP_ACTIVITY_CLASS_NAME_3, null)
-        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_3, value).apply() }
+        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_3, value) }
 
     var appActivityClassName4: String?
         get() = prefs.getString(APP_ACTIVITY_CLASS_NAME_4, null)
-        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_4, value).apply() }
+        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_4, value) }
 
     var appActivityClassName5: String?
         get() = prefs.getString(APP_ACTIVITY_CLASS_NAME_5, null)
-        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_5, value).apply() }
+        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_5, value) }
 
     var appActivityClassName6: String?
         get() = prefs.getString(APP_ACTIVITY_CLASS_NAME_6, null)
-        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_6, value).apply() }
+        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_6, value) }
 
     var appActivityClassName7: String?
         get() = prefs.getString(APP_ACTIVITY_CLASS_NAME_7, null)
-        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_7, value).apply() }
+        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_7, value) }
 
     var appActivityClassName8: String?
         get() = prefs.getString(APP_ACTIVITY_CLASS_NAME_8, null)
-        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_8, value).apply() }
+        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_8, value) }
 
     var appUser1: String
         get() = prefs.getString(APP_USER_1, "").toString()
-        set(value) = prefs.edit { putString(APP_USER_1, value).apply() }
+        set(value) = prefs.edit { putString(APP_USER_1, value) }
 
     var appUser2: String
         get() = prefs.getString(APP_USER_2, "").toString()
-        set(value) = prefs.edit { putString(APP_USER_2, value).apply() }
+        set(value) = prefs.edit { putString(APP_USER_2, value) }
 
     var appUser3: String
         get() = prefs.getString(APP_USER_3, "").toString()
-        set(value) = prefs.edit { putString(APP_USER_3, value).apply() }
+        set(value) = prefs.edit { putString(APP_USER_3, value) }
 
     var appUser4: String
         get() = prefs.getString(APP_USER_4, "").toString()
-        set(value) = prefs.edit { putString(APP_USER_4, value).apply() }
+        set(value) = prefs.edit { putString(APP_USER_4, value) }
 
     var appUser5: String
         get() = prefs.getString(APP_USER_5, "").toString()
-        set(value) = prefs.edit { putString(APP_USER_5, value).apply() }
+        set(value) = prefs.edit { putString(APP_USER_5, value) }
 
     var appUser6: String
         get() = prefs.getString(APP_USER_6, "").toString()
-        set(value) = prefs.edit { putString(APP_USER_6, value).apply() }
+        set(value) = prefs.edit { putString(APP_USER_6, value) }
 
     var appUser7: String
         get() = prefs.getString(APP_USER_7, "").toString()
-        set(value) = prefs.edit { putString(APP_USER_7, value).apply() }
+        set(value) = prefs.edit { putString(APP_USER_7, value) }
 
     var appUser8: String
         get() = prefs.getString(APP_USER_8, "").toString()
-        set(value) = prefs.edit { putString(APP_USER_8, value).apply() }
+        set(value) = prefs.edit { putString(APP_USER_8, value) }
 
     var appNameSwipeLeft: String
         get() = prefs.getString(APP_NAME_SWIPE_LEFT, "Camera").toString()
-        set(value) = prefs.edit { putString(APP_NAME_SWIPE_LEFT, value).apply() }
+        set(value) = prefs.edit { putString(APP_NAME_SWIPE_LEFT, value) }
 
     var appNameSwipeRight: String
         get() = prefs.getString(APP_NAME_SWIPE_RIGHT, "Phone").toString()
-        set(value) = prefs.edit { putString(APP_NAME_SWIPE_RIGHT, value).apply() }
+        set(value) = prefs.edit { putString(APP_NAME_SWIPE_RIGHT, value) }
 
     var appPackageSwipeLeft: String
         get() = prefs.getString(APP_PACKAGE_SWIPE_LEFT, "").toString()
-        set(value) = prefs.edit { putString(APP_PACKAGE_SWIPE_LEFT, value).apply() }
+        set(value) = prefs.edit { putString(APP_PACKAGE_SWIPE_LEFT, value) }
 
     var appActivityClassNameSwipeLeft: String?
         get() = prefs.getString(APP_ACTIVITY_CLASS_NAME_SWIPE_LEFT, null)
-        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_SWIPE_LEFT, value).apply() }
+        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_SWIPE_LEFT, value) }
 
     var appPackageSwipeRight: String
         get() = prefs.getString(APP_PACKAGE_SWIPE_RIGHT, "").toString()
-        set(value) = prefs.edit { putString(APP_PACKAGE_SWIPE_RIGHT, value).apply() }
+        set(value) = prefs.edit { putString(APP_PACKAGE_SWIPE_RIGHT, value) }
 
     var appActivityClassNameSwipeRight: String?
         get() = prefs.getString(APP_ACTIVITY_CLASS_NAME_SWIPE_RIGHT, null)
-        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_SWIPE_RIGHT, value).apply() }
+        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_SWIPE_RIGHT, value) }
 
     var appUserSwipeLeft: String
         get() = prefs.getString(APP_USER_SWIPE_LEFT, "").toString()
-        set(value) = prefs.edit { putString(APP_USER_SWIPE_LEFT, value).apply() }
+        set(value) = prefs.edit { putString(APP_USER_SWIPE_LEFT, value) }
 
     var appUserSwipeRight: String
         get() = prefs.getString(APP_USER_SWIPE_RIGHT, "").toString()
-        set(value) = prefs.edit { putString(APP_USER_SWIPE_RIGHT, value).apply() }
+        set(value) = prefs.edit { putString(APP_USER_SWIPE_RIGHT, value) }
 
     var clockAppPackage: String
         get() = prefs.getString(CLOCK_APP_PACKAGE, "").toString()
-        set(value) = prefs.edit { putString(CLOCK_APP_PACKAGE, value).apply() }
+        set(value) = prefs.edit { putString(CLOCK_APP_PACKAGE, value) }
 
     var clockAppUser: String
         get() = prefs.getString(CLOCK_APP_USER, "").toString()
-        set(value) = prefs.edit { putString(CLOCK_APP_USER, value).apply() }
+        set(value) = prefs.edit { putString(CLOCK_APP_USER, value) }
 
     var clockAppClassName: String?
         get() = prefs.getString(CLOCK_APP_CLASS_NAME, null)
-        set(value) = prefs.edit { putString(CLOCK_APP_CLASS_NAME, value).apply() }
+        set(value) = prefs.edit { putString(CLOCK_APP_CLASS_NAME, value) }
 
     var calendarAppPackage: String
         get() = prefs.getString(CALENDAR_APP_PACKAGE, "").toString()
-        set(value) = prefs.edit { putString(CALENDAR_APP_PACKAGE, value).apply() }
+        set(value) = prefs.edit { putString(CALENDAR_APP_PACKAGE, value) }
 
     var calendarAppUser: String
         get() = prefs.getString(CALENDAR_APP_USER, "").toString()
-        set(value) = prefs.edit { putString(CALENDAR_APP_USER, value).apply() }
+        set(value) = prefs.edit { putString(CALENDAR_APP_USER, value) }
 
     var calendarAppClassName: String?
         get() = prefs.getString(CALENDAR_APP_CLASS_NAME, null)
-        set(value) = prefs.edit { putString(CALENDAR_APP_CLASS_NAME, value).apply() }
+        set(value) = prefs.edit { putString(CALENDAR_APP_CLASS_NAME, value) }
 
     var screenTimeAppPackage: String
         get() = prefs.getString(SCREEN_TIME_APP_PACKAGE, "").toString()
-        set(value) = prefs.edit { putString(SCREEN_TIME_APP_PACKAGE, value).apply() }
+        set(value) = prefs.edit { putString(SCREEN_TIME_APP_PACKAGE, value) }
 
     var screenTimeAppUser: String
         get() = prefs.getString(SCREEN_TIME_APP_USER, "").toString()
-        set(value) = prefs.edit { putString(SCREEN_TIME_APP_USER, value).apply() }
+        set(value) = prefs.edit { putString(SCREEN_TIME_APP_USER, value) }
 
     var screenTimeAppClassName: String?
         get() = prefs.getString(SCREEN_TIME_APP_CLASS_NAME, null)
-        set(value) = prefs.edit { putString(SCREEN_TIME_APP_CLASS_NAME, value).apply() }
+        set(value) = prefs.edit { putString(SCREEN_TIME_APP_CLASS_NAME, value) }
 
     var isShortcut1: Boolean
         get() = prefs.getBoolean(IS_SHORTCUT_1, false)
-        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_1, value).apply() }
+        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_1, value) }
 
     var shortcutId1: String
         get() = prefs.getString(SHORTCUT_ID_1, "").toString()
-        set(value) = prefs.edit { putString(SHORTCUT_ID_1, value).apply() }
+        set(value) = prefs.edit { putString(SHORTCUT_ID_1, value) }
 
     var isShortcut2: Boolean
         get() = prefs.getBoolean(IS_SHORTCUT_2, false)
-        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_2, value).apply() }
+        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_2, value) }
 
     var shortcutId2: String
         get() = prefs.getString(SHORTCUT_ID_2, "").toString()
-        set(value) = prefs.edit { putString(SHORTCUT_ID_2, value).apply() }
+        set(value) = prefs.edit { putString(SHORTCUT_ID_2, value) }
 
     var isShortcut3: Boolean
         get() = prefs.getBoolean(IS_SHORTCUT_3, false)
-        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_3, value).apply() }
+        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_3, value) }
 
     var shortcutId3: String
         get() = prefs.getString(SHORTCUT_ID_3, "").toString()
-        set(value) = prefs.edit { putString(SHORTCUT_ID_3, value).apply() }
+        set(value) = prefs.edit { putString(SHORTCUT_ID_3, value) }
 
     var isShortcut4: Boolean
         get() = prefs.getBoolean(IS_SHORTCUT_4, false)
-        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_4, value).apply() }
+        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_4, value) }
 
     var shortcutId4: String
         get() = prefs.getString(SHORTCUT_ID_4, "").toString()
-        set(value) = prefs.edit { putString(SHORTCUT_ID_4, value).apply() }
+        set(value) = prefs.edit { putString(SHORTCUT_ID_4, value) }
 
     var isShortcut5: Boolean
         get() = prefs.getBoolean(IS_SHORTCUT_5, false)
-        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_5, value).apply() }
+        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_5, value) }
 
     var shortcutId5: String
         get() = prefs.getString(SHORTCUT_ID_5, "").toString()
-        set(value) = prefs.edit { putString(SHORTCUT_ID_5, value).apply() }
+        set(value) = prefs.edit { putString(SHORTCUT_ID_5, value) }
 
     var isShortcut6: Boolean
         get() = prefs.getBoolean(IS_SHORTCUT_6, false)
-        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_6, value).apply() }
+        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_6, value) }
 
     var shortcutId6: String
         get() = prefs.getString(SHORTCUT_ID_6, "").toString()
-        set(value) = prefs.edit { putString(SHORTCUT_ID_6, value).apply() }
+        set(value) = prefs.edit { putString(SHORTCUT_ID_6, value) }
 
     var isShortcut7: Boolean
         get() = prefs.getBoolean(IS_SHORTCUT_7, false)
-        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_7, value).apply() }
+        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_7, value) }
 
     var shortcutId7: String
         get() = prefs.getString(SHORTCUT_ID_7, "").toString()
-        set(value) = prefs.edit { putString(SHORTCUT_ID_7, value).apply() }
+        set(value) = prefs.edit { putString(SHORTCUT_ID_7, value) }
 
     var isShortcut8: Boolean
         get() = prefs.getBoolean(IS_SHORTCUT_8, false)
-        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_8, value).apply() }
+        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_8, value) }
 
     var shortcutId8: String
         get() = prefs.getString(SHORTCUT_ID_8, "").toString()
-        set(value) = prefs.edit { putString(SHORTCUT_ID_8, value).apply() }
+        set(value) = prefs.edit { putString(SHORTCUT_ID_8, value) }
 
     var shortcutIdSwipeLeft: String
         get() = prefs.getString(SHORTCUT_ID_SWIPE_LEFT, "").toString()
-        set(value) = prefs.edit { putString(SHORTCUT_ID_SWIPE_LEFT, value).apply() }
+        set(value) = prefs.edit { putString(SHORTCUT_ID_SWIPE_LEFT, value) }
 
     var isShortcutSwipeLeft: Boolean
         get() = prefs.getBoolean(IS_SHORTCUT_SWIPE_LEFT, false)
-        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_SWIPE_LEFT, value).apply() }
+        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_SWIPE_LEFT, value) }
 
     var shortcutIdSwipeRight: String
         get() = prefs.getString(SHORTCUT_ID_SWIPE_RIGHT, "").toString()
-        set(value) = prefs.edit { putString(SHORTCUT_ID_SWIPE_RIGHT, value).apply() }
+        set(value) = prefs.edit { putString(SHORTCUT_ID_SWIPE_RIGHT, value) }
 
     var isShortcutSwipeRight: Boolean
         get() = prefs.getBoolean(IS_SHORTCUT_SWIPE_RIGHT, false)
-        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_SWIPE_RIGHT, value).apply() }
+        set(value) = prefs.edit { putBoolean(IS_SHORTCUT_SWIPE_RIGHT, value) }
 
     fun getAppName(location: Int): String {
         return when (location) {
@@ -1202,6 +1222,36 @@ class Prefs(context: Context) {
         }
     }
 
+    /** Removes the app at [location] (1..8) and shifts subsequent home apps up to keep the list clean. */
+    fun removeHomeApp(location: Int) {
+        if (location !in 1..8) return
+        val names = (1..8).map { getAppName(it) }.toMutableList()
+        val pkgs = (1..8).map { getAppPackage(it) }.toMutableList()
+        val classes = (1..8).map { getAppActivityClassName(it) }.toMutableList()
+        val users = (1..8).map { getAppUser(it) }.toMutableList()
+        val shortcuts = (1..8).map { getShortcutId(it) }.toMutableList()
+        val isShortcuts = (1..8).map { getIsShortcut(it) }.toMutableList()
+
+        val idx = location - 1
+        names.removeAt(idx); names.add("")
+        pkgs.removeAt(idx); pkgs.add("")
+        classes.removeAt(idx); classes.add("")
+        users.removeAt(idx); users.add("")
+        shortcuts.removeAt(idx); shortcuts.add("")
+        isShortcuts.removeAt(idx); isShortcuts.add(false)
+
+        prefs.edit {
+            putString(APP_NAME_1, names[0]); putString(APP_PACKAGE_1, pkgs[0]); putString(APP_ACTIVITY_CLASS_NAME_1, classes[0]); putString(APP_USER_1, users[0]); putString(SHORTCUT_ID_1, shortcuts[0]); putBoolean(IS_SHORTCUT_1, isShortcuts[0])
+            putString(APP_NAME_2, names[1]); putString(APP_PACKAGE_2, pkgs[1]); putString(APP_ACTIVITY_CLASS_NAME_2, classes[1]); putString(APP_USER_2, users[1]); putString(SHORTCUT_ID_2, shortcuts[1]); putBoolean(IS_SHORTCUT_2, isShortcuts[1])
+            putString(APP_NAME_3, names[2]); putString(APP_PACKAGE_3, pkgs[2]); putString(APP_ACTIVITY_CLASS_NAME_3, classes[2]); putString(APP_USER_3, users[2]); putString(SHORTCUT_ID_3, shortcuts[2]); putBoolean(IS_SHORTCUT_3, isShortcuts[2])
+            putString(APP_NAME_4, names[3]); putString(APP_PACKAGE_4, pkgs[3]); putString(APP_ACTIVITY_CLASS_NAME_4, classes[3]); putString(APP_USER_4, users[3]); putString(SHORTCUT_ID_4, shortcuts[3]); putBoolean(IS_SHORTCUT_4, isShortcuts[3])
+            putString(APP_NAME_5, names[4]); putString(APP_PACKAGE_5, pkgs[4]); putString(APP_ACTIVITY_CLASS_NAME_5, classes[4]); putString(APP_USER_5, users[4]); putString(SHORTCUT_ID_5, shortcuts[4]); putBoolean(IS_SHORTCUT_5, isShortcuts[4])
+            putString(APP_NAME_6, names[5]); putString(APP_PACKAGE_6, pkgs[5]); putString(APP_ACTIVITY_CLASS_NAME_6, classes[5]); putString(APP_USER_6, users[5]); putString(SHORTCUT_ID_6, shortcuts[5]); putBoolean(IS_SHORTCUT_6, isShortcuts[5])
+            putString(APP_NAME_7, names[6]); putString(APP_PACKAGE_7, pkgs[6]); putString(APP_ACTIVITY_CLASS_NAME_7, classes[6]); putString(APP_USER_7, users[6]); putString(SHORTCUT_ID_7, shortcuts[6]); putBoolean(IS_SHORTCUT_7, isShortcuts[6])
+            putString(APP_NAME_8, names[7]); putString(APP_PACKAGE_8, pkgs[7]); putString(APP_ACTIVITY_CLASS_NAME_8, classes[7]); putString(APP_USER_8, users[7]); putString(SHORTCUT_ID_8, shortcuts[7]); putBoolean(IS_SHORTCUT_8, isShortcuts[7])
+        }
+    }
+
     fun updateAppActivityClassName(packageName: String, activityClassName: String) {
         for (i in 1..8) {
             if (getAppPackage(i) == packageName) setAppActivityClassName(i, activityClassName)
@@ -1215,7 +1265,7 @@ class Prefs(context: Context) {
 
     fun getAppRenameLabel(appPackage: String): String = prefs.getString(appPackage, "").toString()
 
-    fun setAppRenameLabel(appPackage: String, renameLabel: String) = prefs.edit { putString(appPackage, renameLabel).apply() }
+    fun setAppRenameLabel(appPackage: String, renameLabel: String) = prefs.edit { putString(appPackage, renameLabel) }
 
     fun pushRecentApp(packageName: String, maxSize: Int = 6) {
         if (packageName.isBlank()) return
@@ -1353,7 +1403,7 @@ class Prefs(context: Context) {
 
     private var prayerLogsJson: String
         get() = prefs.getString(PRAYER_LOGS, "[]") ?: "[]"
-        set(value) = prefs.edit { putString(PRAYER_LOGS, value).apply() }
+        set(value) = prefs.edit { putString(PRAYER_LOGS, value) }
 
     fun logPrayer(prayerKey: String) {
         val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -1414,13 +1464,215 @@ class Prefs(context: Context) {
         clearPrayerCache()
     }
 
+    data class FocusCompletionSummary(
+        val sessionMinutes: Int,
+        val todayMinutes: Int,
+        val streakDays: Int,
+    )
+
+    var focusModeStartedAt: Long
+        get() = getLongCompat("FOCUS_MODE_STARTED_AT", 0L)
+        set(value) = prefs.edit { putLong("FOCUS_MODE_STARTED_AT", value) }
+
+    var dailyInspirationMode: String
+        get() = prefs.getString("DAILY_INSPIRATION_MODE", DailyInspirationProvider.MODE_OFF)
+            ?: DailyInspirationProvider.MODE_OFF
+        set(value) = prefs.edit { putString("DAILY_INSPIRATION_MODE", value) }
+
+    var showPrayerCheckerOnHome: Boolean
+        get() = prefs.getBoolean("SHOW_PRAYER_CHECKER_ON_HOME", false)
+        set(value) = prefs.edit { putBoolean("SHOW_PRAYER_CHECKER_ON_HOME", value) }
+
+    var prayerCalcMethod: String
+        get() = prefs.getString("PRAYER_CALC_METHOD", "mwl") ?: "mwl"
+        set(value) = prefs.edit { putString("PRAYER_CALC_METHOD", value) }
+
+    var prayerMadhab: String
+        get() = prefs.getString("PRAYER_MADHAB", "shafi") ?: "shafi"
+        set(value) = prefs.edit { putString("PRAYER_MADHAB", value) }
+
+    data class SavedInspiration(
+        val text: String,
+        val reference: String,
+        val isQuran: Boolean,
+    )
+
+    var savedInspirationsJson: String
+        get() = prefs.getString("SAVED_INSPIRATIONS_JSON", "[]") ?: "[]"
+        set(value) = prefs.edit { putString("SAVED_INSPIRATIONS_JSON", value) }
+
+    fun getSavedInspirations(): List<SavedInspiration> {
+        return try {
+            val arr = JSONArray(savedInspirationsJson)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val t = o.optString("text").trim()
+                    if (t.isNotEmpty()) {
+                        add(
+                            SavedInspiration(
+                                text = t,
+                                reference = o.optString("ref").trim(),
+                                isQuran = o.optBoolean("q", false),
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun isInspirationSaved(text: String): Boolean =
+        getSavedInspirations().any { it.text == text.trim() }
+
+    fun toggleSavedInspiration(text: String, reference: String, isQuran: Boolean): Boolean {
+        val trimmed = text.trim()
+        val list = getSavedInspirations().toMutableList()
+        val existingIdx = list.indexOfFirst { it.text == trimmed }
+        val nowSaved = if (existingIdx >= 0) {
+            list.removeAt(existingIdx)
+            false
+        } else {
+            list.add(0, SavedInspiration(trimmed, reference.trim(), isQuran))
+            true
+        }
+        val arr = JSONArray()
+        list.take(200).forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("text", item.text)
+                    put("ref", item.reference)
+                    put("q", item.isQuran)
+                }
+            )
+        }
+        savedInspirationsJson = arr.toString()
+        return nowSaved
+    }
+
+    var appFont: String
+        get() = prefs.getString("APP_FONT", "inter") ?: "inter"
+        set(value) = prefs.edit { putString("APP_FONT", value) }
+
+    fun resolveFontOverlayRes(): Int = when (appFont) {
+        "outfit" -> sukun.minimalist.app.launcher.com.R.style.FontOverlay_Outfit
+        "jakarta" -> sukun.minimalist.app.launcher.com.R.style.FontOverlay_Jakarta
+        "lora" -> sukun.minimalist.app.launcher.com.R.style.FontOverlay_Lora
+        "system" -> sukun.minimalist.app.launcher.com.R.style.FontOverlay_System
+        else -> sukun.minimalist.app.launcher.com.R.style.FontOverlay_Inter
+    }
+
+    var dailyInspirationShuffleOffset: Int
+        get() {
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            return if (prefs.getString("DAILY_INSPIRATION_SHUFFLE_DATE", "") == today) {
+                prefs.getInt("DAILY_INSPIRATION_SHUFFLE_OFFSET", 0)
+            } else 0
+        }
+        set(value) {
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            prefs.edit {
+                putString("DAILY_INSPIRATION_SHUFFLE_DATE", today)
+                putInt("DAILY_INSPIRATION_SHUFFLE_OFFSET", value)
+            }
+        }
+
+    fun getFocusMinutesToday(): Int {
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        return if (prefs.getString("FOCUS_STATS_DATE", "") == today) {
+            prefs.getInt("FOCUS_MINUTES_TODAY", 0)
+        } else 0
+    }
+
+    fun getFocusStreakDays(): Int {
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val cal = java.util.Calendar.getInstance()
+        val today = fmt.format(cal.time)
+        cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        val yesterday = fmt.format(cal.time)
+        val last = prefs.getString("FOCUS_LAST_STREAK_DATE", "")
+        return if (last == today || last == yesterday) prefs.getInt("FOCUS_STREAK_DAYS", 0) else 0
+    }
+
+    fun recordFocusSessionCompleted(elapsedMinutes: Int): FocusCompletionSummary {
+        val mins = elapsedMinutes.coerceAtLeast(1)
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val cal = java.util.Calendar.getInstance()
+        val today = fmt.format(cal.time)
+        cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        val yesterday = fmt.format(cal.time)
+
+        val todayTotal = getFocusMinutesToday() + mins
+        val lastStreakDate = prefs.getString("FOCUS_LAST_STREAK_DATE", "")
+        val newStreak = when (lastStreakDate) {
+            today -> prefs.getInt("FOCUS_STREAK_DAYS", 1).coerceAtLeast(1)
+            yesterday -> prefs.getInt("FOCUS_STREAK_DAYS", 0) + 1
+            else -> 1
+        }
+        prefs.edit {
+            putString("FOCUS_STATS_DATE", today)
+            putInt("FOCUS_MINUTES_TODAY", todayTotal)
+            putString("FOCUS_LAST_STREAK_DATE", today)
+            putInt("FOCUS_STREAK_DAYS", newStreak)
+        }
+        return FocusCompletionSummary(mins, todayTotal, newStreak)
+    }
+
+    fun getFocusEarlyExitsToday(): Int {
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        return if (prefs.getString("FOCUS_EARLY_EXIT_DATE", "") == today) {
+            prefs.getInt("FOCUS_EARLY_EXIT_COUNT", 0)
+        } else 0
+    }
+
+    fun getRemainingFocusEarlyExitsToday(): Int =
+        (MAX_FOCUS_EARLY_EXITS_PER_DAY - getFocusEarlyExitsToday()).coerceAtLeast(0)
+
+    fun canExitFocusEarlyToday(): Boolean = getRemainingFocusEarlyExitsToday() > 0
+
+    fun recordFocusEarlyExit() {
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        val nextCount = getFocusEarlyExitsToday() + 1
+        prefs.edit {
+            putString("FOCUS_EARLY_EXIT_DATE", today)
+            putInt("FOCUS_EARLY_EXIT_COUNT", nextCount)
+        }
+    }
+
+    fun finishFocusModeAndRecord(endedEarly: Boolean): FocusCompletionSummary? {
+        if (endedEarly) {
+            recordFocusEarlyExit()
+        }
+        val started = focusModeStartedAt
+        val endsAt = focusModeEndsAt
+        val elapsedMins = if (started > 0L) {
+            if (endedEarly) {
+                ((System.currentTimeMillis() - started) / 60_000L).toInt()
+            } else {
+                val planned = if (endsAt > started) endsAt - started else focusModeLastDuration
+                (planned / 60_000L).toInt().coerceAtLeast(1)
+            }
+        } else if (!endedEarly && focusModeLastDuration > 0L) {
+            (focusModeLastDuration / 60_000L).toInt().coerceAtLeast(1)
+        } else {
+            0
+        }
+        clearFocusMode()
+        return if (elapsedMins >= 1) recordFocusSessionCompleted(elapsedMins) else null
+    }
+
     fun startFocusMode(durationInMillis: Long) {
-        focusModeEndsAt = System.currentTimeMillis() + durationInMillis
+        val now = System.currentTimeMillis()
+        focusModeStartedAt = now
+        focusModeEndsAt = now + durationInMillis
         focusModeLastDuration = durationInMillis
     }
 
     fun clearFocusMode() {
         focusModeEndsAt = 0L
+        focusModeStartedAt = 0L
     }
 
     fun isFocusModeActive(): Boolean {
@@ -1442,46 +1694,61 @@ class Prefs(context: Context) {
         get() = prefs.getString(COOLDOWN_LAST_PKG, "") ?: ""
         set(value) = prefs.edit { putString(COOLDOWN_LAST_PKG, value) }
 
-    fun getCooldownConfig(packageName: String): AppCooldownConfig? {
+    private fun loadCooldownConfigsMap(): Map<String, AppCooldownConfig> {
         val json = prefs.getString(COOLDOWN_CONFIGS, "{}") ?: "{}"
-        return try {
-            val obj = org.json.JSONObject(json)
-            if (!obj.has(packageName)) return null
-            val pkg = obj.getJSONObject(packageName)
-            AppCooldownConfig(
-                packageName = packageName,
-                maxOpens = pkg.optInt("opens", 0),
-                maxDurationMinutes = pkg.optInt("duration", 0),
-                cooloffMinutes = pkg.optInt("cooloff", 30)
-            )
-        } catch (_: Exception) { null }
+        if (cachedCooldownConfigsRaw == json) {
+            cachedCooldownConfigsMap?.let { return it }
+        }
+        val parsed = try {
+            val obj = JSONObject(json)
+            val result = LinkedHashMap<String, AppCooldownConfig>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val packageName = keys.next()
+                val pkg = obj.optJSONObject(packageName) ?: continue
+                result[packageName] = AppCooldownConfig(
+                    packageName = packageName,
+                    maxOpens = pkg.optInt("opens", 0),
+                    maxDurationMinutes = pkg.optInt("duration", 0),
+                    cooloffMinutes = pkg.optInt("cooloff", 30)
+                )
+            }
+            result
+        } catch (_: Exception) {
+            emptyMap()
+        }
+        cachedCooldownConfigsRaw = json
+        cachedCooldownConfigsMap = parsed
+        return parsed
     }
+
+    fun getCooldownConfig(packageName: String): AppCooldownConfig? =
+        loadCooldownConfigsMap()[packageName]
 
     fun setCooldownConfig(config: AppCooldownConfig) {
         val json = prefs.getString(COOLDOWN_CONFIGS, "{}") ?: "{}"
-        val obj = try { org.json.JSONObject(json) } catch (_: Exception) { org.json.JSONObject() }
-        obj.put(config.packageName, org.json.JSONObject().apply {
+        val obj = try { JSONObject(json) } catch (_: Exception) { JSONObject() }
+        obj.put(config.packageName, JSONObject().apply {
             put("opens", config.maxOpens)
             put("duration", config.maxDurationMinutes)
             put("cooloff", config.cooloffMinutes)
         })
+        cachedCooldownConfigsRaw = null
+        cachedCooldownConfigsMap = null
         prefs.edit { putString(COOLDOWN_CONFIGS, obj.toString()) }
     }
 
     fun removeCooldownConfig(packageName: String) {
         val json = prefs.getString(COOLDOWN_CONFIGS, "{}") ?: "{}"
-        val obj = try { org.json.JSONObject(json) } catch (_: Exception) { org.json.JSONObject() }
+        val obj = try { JSONObject(json) } catch (_: Exception) { JSONObject() }
         obj.remove(packageName)
+        cachedCooldownConfigsRaw = null
+        cachedCooldownConfigsMap = null
         prefs.edit { putString(COOLDOWN_CONFIGS, obj.toString()) }
     }
 
-    fun getAllCooldownPackages(): Set<String> {
-        val json = prefs.getString(COOLDOWN_CONFIGS, "{}") ?: "{}"
-        return try {
-            val obj = org.json.JSONObject(json)
-            obj.keys().asSequence().toSet()
-        } catch (_: Exception) { emptySet() }
-    }
+    fun getAllCooldownPackages(): Set<String> =
+        loadCooldownConfigsMap().keys.toSet()
 
     fun getCooldownDailyUsage(packageName: String): AppCooldownManager.DailyUsage? {
         val key = COOLDOWN_DAILY_USAGE_PREFIX + packageName
@@ -1547,7 +1814,7 @@ class Prefs(context: Context) {
             REMINDER_TIME_24H,
             android.text.format.DateFormat.is24HourFormat(appContext),
         )
-        set(value) = prefs.edit { putBoolean(REMINDER_TIME_24H, value).apply() }
+        set(value) = prefs.edit { putBoolean(REMINDER_TIME_24H, value) }
 
     @Deprecated("Use timeFormat24h", ReplaceWith("timeFormat24h"))
     var reminderTime24h: Boolean
@@ -1558,61 +1825,74 @@ class Prefs(context: Context) {
 
     var prayerRollupJson: String
         get() = prefs.getString(PRAYER_ROLLUP_JSON, "").orEmpty()
-        set(value) = prefs.edit { putString(PRAYER_ROLLUP_JSON, value).apply() }
+        set(value) = prefs.edit { putString(PRAYER_ROLLUP_JSON, value) }
 
     var screenTimeRollupJson: String
         get() = prefs.getString(SCREEN_TIME_ROLLUP_JSON, "").orEmpty()
-        set(value) = prefs.edit { putString(SCREEN_TIME_ROLLUP_JSON, value).apply() }
+        set(value) = prefs.edit { putString(SCREEN_TIME_ROLLUP_JSON, value) }
 
     var prayerRollupMigrated: Boolean
         get() = prefs.getBoolean(PRAYER_ROLLUP_MIGRATED, false)
-        set(value) = prefs.edit { putBoolean(PRAYER_ROLLUP_MIGRATED, value).apply() }
+        set(value) = prefs.edit { putBoolean(PRAYER_ROLLUP_MIGRATED, value) }
 
     /** Account-linked trial start (ms). Used when signed in to prevent trial reset on reinstall. */
     var accountTrialStart: Long
         get() = getLongCompat(ACCOUNT_TRIAL_START, 0L)
-        set(value) = prefs.edit { putLong(ACCOUNT_TRIAL_START, value).apply() }
+        set(value) = prefs.edit { putLong(ACCOUNT_TRIAL_START, value) }
 
     var syncPayloadUpdatedAt: Long
         get() = getLongCompat(SYNC_PAYLOAD_UPDATED_AT, 0L)
-        set(value) = prefs.edit { putLong(SYNC_PAYLOAD_UPDATED_AT, value).apply() }
+        set(value) = prefs.edit { putLong(SYNC_PAYLOAD_UPDATED_AT, value) }
 
     var syncLastUploadAt: Long
         get() = getLongCompat(SYNC_LAST_UPLOAD_AT, 0L)
-        set(value) = prefs.edit { putLong(SYNC_LAST_UPLOAD_AT, value).apply() }
+        set(value) = prefs.edit { putLong(SYNC_LAST_UPLOAD_AT, value) }
 
     /** Remote backup timestamp the user declined to restore (Keep / dismiss). */
     var syncDeclinedRemoteUpdatedAt: Long
         get() = getLongCompat(SYNC_DECLINED_REMOTE_UPDATED_AT, 0L)
-        set(value) = prefs.edit { putLong(SYNC_DECLINED_REMOTE_UPDATED_AT, value).apply() }
+        set(value) = prefs.edit { putLong(SYNC_DECLINED_REMOTE_UPDATED_AT, value) }
 
     /** Last time the Drive restore confirmation dialog was shown (monthly throttle). */
     var syncRestorePromptLastAt: Long
         get() = getLongCompat(SYNC_RESTORE_PROMPT_LAST_AT, 0L)
-        set(value) = prefs.edit { putLong(SYNC_RESTORE_PROMPT_LAST_AT, value).apply() }
-
-    private var suppressSyncDirty = false
+        set(value) = prefs.edit { putLong(SYNC_RESTORE_PROMPT_LAST_AT, value) }
 
     /** Skip sync-dirty callbacks while applying a cloud snapshot locally. */
     fun runWithoutSyncDirty(block: () -> Unit) {
-        suppressSyncDirty = true
+        syncDirtySuppressDepth.incrementAndGet()
         try {
             block()
         } finally {
-            suppressSyncDirty = false
+            syncDirtySuppressDepth.decrementAndGet()
         }
     }
 
-    fun registerSyncDirtyListener(onDirty: () -> Unit) {
-        prefs.registerOnSharedPreferenceChangeListener { _, key ->
-            if (suppressSyncDirty || key in SYNC_DIRTY_EXCLUDED_KEYS) {
-                return@registerOnSharedPreferenceChangeListener
+    fun registerSyncDirtyListener(onDirty: () -> Unit): SharedPreferences.OnSharedPreferenceChangeListener {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (syncDirtySuppressDepth.get() > 0 || key in SYNC_DIRTY_EXCLUDED_KEYS) {
+                return@OnSharedPreferenceChangeListener
             }
             onDirty()
         }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return listener
+    }
+
+    fun unregisterSyncDirtyListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
     companion object {
+        const val MAX_FOCUS_EARLY_EXITS_PER_DAY = 3
+        private val syncDirtySuppressDepth = AtomicInteger(0)
+
+        @Volatile
+        private var cachedCooldownConfigsRaw: String? = null
+
+        @Volatile
+        private var cachedCooldownConfigsMap: Map<String, AppCooldownConfig>? = null
+
         private val SYNC_DIRTY_EXCLUDED_KEYS = setOf(
             "SYNC_PAYLOAD_UPDATED_AT",
             "SYNC_LAST_UPLOAD_AT",
@@ -1630,7 +1910,7 @@ class Prefs(context: Context) {
             "PRAYER_DISPLAY_TIME",
             "PRAYER_LAST_UPDATED",
             "RECENT_APPS",
-            "LAUNCHER_RESTART_TIMESTAMP",
+            "LAUNCHER_RECREATE_TIMESTAMP",
             "WALLPAPER_PENDING_SYNC",
             "LAST_WALLPAPER_UPDATE_TIME",
             "PREMIUM_NUDGE_SHOWN",
