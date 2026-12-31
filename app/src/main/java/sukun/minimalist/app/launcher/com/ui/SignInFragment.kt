@@ -23,6 +23,7 @@ import sukun.minimalist.app.launcher.com.data.Prefs
 import sukun.minimalist.app.launcher.com.databinding.FragmentSignInBinding
 import sukun.minimalist.app.launcher.com.helper.sync.AccountSyncManager
 import sukun.minimalist.app.launcher.com.helper.GoogleAuthHelper
+import sukun.minimalist.app.launcher.com.helper.applySystemBarInsets
 import sukun.minimalist.app.launcher.com.helper.showToast
 
 /**
@@ -52,6 +53,7 @@ class SignInFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         prefs = Prefs(requireContext())
+        binding.root.applySystemBarInsets()
         binding.btnSignIn.setOnClickListener { signIn() }
         binding.btnSkip.setOnClickListener { finishOnboarding() }
     }
@@ -151,9 +153,11 @@ class SignInFragment : Fragment() {
 
     private fun showSignInFeedback(message: String, isError: Boolean) {
         if (!isAdded) return
-        requireActivity().showToast(message, Toast.LENGTH_LONG)
+        val act = activity ?: return
+        if (act.isFinishing || act.isDestroyed) return
+        act.showToast(message, Toast.LENGTH_LONG)
         if (isError) {
-            AlertDialog.Builder(requireContext())
+            AlertDialog.Builder(act)
                 .setTitle(R.string.sign_in_with_google)
                 .setMessage(message)
                 .setPositiveButton(R.string.okay, null)

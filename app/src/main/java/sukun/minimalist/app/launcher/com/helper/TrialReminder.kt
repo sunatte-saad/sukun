@@ -22,6 +22,7 @@ object TrialReminder {
     }
 
     fun dueSlot(prefs: Prefs, now: Long = System.currentTimeMillis()): Slot? {
+        if (PremiumAccess.ALL_PREMIUM_FREE_FOR_NOW) return null
         if (prefs.isProUser) return null
         if (!PremiumAccess.isTrialActive(prefs)) return null
         val trialEnd = PremiumAccess.trialEndMillis(prefs)

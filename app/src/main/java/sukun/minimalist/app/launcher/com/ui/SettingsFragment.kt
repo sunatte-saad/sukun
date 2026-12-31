@@ -83,6 +83,7 @@ import sukun.minimalist.app.launcher.com.helper.isNetworkAvailable
 import sukun.minimalist.app.launcher.com.helper.isSukunDefault
 import sukun.minimalist.app.launcher.com.helper.isTablet
 import sukun.minimalist.app.launcher.com.helper.openUrl
+import sukun.minimalist.app.launcher.com.helper.safeNavigate
 import sukun.minimalist.app.launcher.com.helper.setPlainWallpaper
 import sukun.minimalist.app.launcher.com.helper.showKeyboard
 import sukun.minimalist.app.launcher.com.helper.showToast
@@ -550,7 +551,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
                 if (isLanguageOnboardingStep) {
                     viewModel.reportOnboardingAction(OnboardingAction.TAP_LANGUAGE)
                 } else {
-                    findNavController().navigate(R.id.action_settingsFragment_to_languageFragment)
+                    safeNavigate(R.id.action_settingsFragment_to_languageFragment)
                 }
             }
             R.id.textSizeValue -> showTextSizePickerDialog()
@@ -607,7 +608,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
         when (view.id) {
             R.id.alignment -> {
                 prefs.appLabelAlignment = prefs.homeAlignment
-                findNavController().navigate(R.id.action_settingsFragment_to_appListFragment)
+                safeNavigate(R.id.action_settingsFragment_to_appListFragment)
                 requireContext().showToast(getString(R.string.alignment_changed))
             }
 
@@ -1131,6 +1132,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             }
             "account" -> {
                 val badge = when {
+                    PremiumAccess.ALL_PREMIUM_FREE_FOR_NOW -> "Free · All Unlocked"
                     prefs.isProUser -> "Pro"
                     PremiumAccess.isTrialActive(prefs) -> "${PremiumAccess.trialDaysRemaining(prefs)}d trial"
                     prefs.isSignedIn -> "Signed in"
@@ -1618,7 +1620,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
 
     private fun populatePremiumStatus() {
         binding.premiumRow.isVisible = false
-        if (prefs.isProUser) return
+        if (PremiumAccess.ALL_PREMIUM_FREE_FOR_NOW || prefs.isProUser) return
         binding.goPremium.setTextColor(requireContext().getColorFromAttr(R.attr.primaryColor))
         binding.goPremium.text = getString(R.string.upgrade_to_premium)
     }
@@ -1774,6 +1776,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
 
     private fun populateAccountProSummary() {
         binding.tvAccountProBadge?.text = when {
+            PremiumAccess.ALL_PREMIUM_FREE_FOR_NOW -> "Free · All Unlocked ›"
             prefs.isProUser -> "Pro Active ›"
             PremiumAccess.isTrialActive(prefs) -> "${PremiumAccess.trialDaysRemaining(prefs)}d trial ›"
             else -> "Upgrade ›"
@@ -2091,6 +2094,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
                     selectLocationManual()
                 }
             })
+            if (!isAdded || isStateSaved || childFragmentManager.isStateSaved) return
             sheet.show(childFragmentManager, WeatherSettingsSheet.TAG)
         }
     }
@@ -2382,9 +2386,10 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
                 }
 
                 override fun onPrayerAnalyticsRequested() {
-                    findNavController().navigate(R.id.action_settingsFragment_to_prayerAnalyticsFragment)
+                    safeNavigate(R.id.action_settingsFragment_to_prayerAnalyticsFragment)
                 }
             })
+            if (!isAdded || isStateSaved || childFragmentManager.isStateSaved) return
             sheet.show(childFragmentManager, PrayerSettingsSheet.TAG)
         }
     }
@@ -2618,7 +2623,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             return
         }
         viewModel.getHiddenApps()
-        findNavController().navigate(
+        safeNavigate(
             R.id.action_settingsFragment_to_appListFragment,
             bundleOf(Constants.Key.FLAG to Constants.FLAG_HIDDEN_APPS)
         )
@@ -3001,7 +3006,7 @@ class SettingsFragment : Fragment(), View.OnClickListener, View.OnLongClickListe
             return
         }
         viewModel.getAppList(true)
-        findNavController().navigate(
+        safeNavigate(
             R.id.action_settingsFragment_to_appListFragment,
             bundleOf(Constants.Key.FLAG to flag)
         )

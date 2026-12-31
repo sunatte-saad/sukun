@@ -430,7 +430,8 @@ class AppDrawerFragment : Fragment() {
                     is AppModel.App -> appModel.appPackage
                     else -> return@AppDrawerAdapter
                 }
-                prefs.setAppRenameLabel(identifier, renameLabel)
+                val profile = (appModel as? AppModel.App)?.user
+                prefs.setAppRenameLabel(identifier, renameLabel, profile)
                 viewModel.getAppList()
             },
             privateSpaceToggleListener = {

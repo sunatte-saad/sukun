@@ -5,6 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.ResultReceiver
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -123,20 +127,28 @@ class GoogleAuthHelper(private val context: Context) {
     ): SignInResult {
         Log.i(TAG, "requestGoogleSignInIntent (full Google Sign-In, 2FA-capable)")
         val data = suspendCancellableCoroutine<Intent?> { cont ->
-            pendingGoogleSignInIntent = { intent ->
-                if (cont.isActive) cont.resume(intent)
+            val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
+                override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                    val resultIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        resultData?.getParcelable(GoogleSignInHostActivity.EXTRA_RESULT_DATA, Intent::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        resultData?.getParcelable(GoogleSignInHostActivity.EXTRA_RESULT_DATA)
+                    }
+                    Log.i(TAG, "ResultReceiver resultCode=$resultCode hasData=${resultIntent != null}")
+                    if (cont.isActive) cont.resume(resultIntent)
+                }
             }
             try {
                 activity.startActivity(
                     Intent(activity, GoogleSignInHostActivity::class.java)
                         .putExtra(GoogleSignInHostActivity.EXTRA_WEB_CLIENT_ID, serverClientId)
+                        .putExtra(GoogleSignInHostActivity.EXTRA_RESULT_RECEIVER, receiver)
                 )
             } catch (e: Exception) {
                 dump(e, "GoogleSignInHostActivity failed to start")
-                pendingGoogleSignInIntent = null
                 if (cont.isActive) cont.resume(null)
             }
-            cont.invokeOnCancellation { pendingGoogleSignInIntent = null }
         }
         return parseGoogleSignInIntent(data)
     }

@@ -31,6 +31,7 @@ import sukun.minimalist.app.launcher.com.databinding.DialogAddReminderBinding
 import sukun.minimalist.app.launcher.com.databinding.FragmentRemindersBinding
 import sukun.minimalist.app.launcher.com.databinding.ItemReminderBinding
 import sukun.minimalist.app.launcher.com.helper.ReminderScheduler
+import sukun.minimalist.app.launcher.com.helper.applySystemBarInsets
 import sukun.minimalist.app.launcher.com.helper.showToast
 import java.text.DateFormat
 import java.util.Calendar
@@ -64,6 +65,7 @@ class RemindersFragment : Fragment() {
         requestNotificationsPermissionIfNeeded()
         refreshList()
 
+        binding.root.applySystemBarInsets()
         binding.tvAddReminder.setOnClickListener { showReminderDialog(null) }
     }
 

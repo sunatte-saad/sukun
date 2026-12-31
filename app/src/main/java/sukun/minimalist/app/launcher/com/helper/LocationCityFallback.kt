@@ -298,6 +298,7 @@ private fun showCityConfirmDialog(
         }
     }
 
+    if (activity.isFinishing || activity.isDestroyed) return
     cityPromptDialog = dialog
     dialog.show()
 }

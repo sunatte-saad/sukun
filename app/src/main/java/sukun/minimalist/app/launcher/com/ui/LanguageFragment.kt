@@ -14,6 +14,7 @@ import sukun.minimalist.app.launcher.com.data.OnboardingAction
 import sukun.minimalist.app.launcher.com.databinding.FragmentLanguageBinding
 import sukun.minimalist.app.launcher.com.databinding.ItemLanguageBinding
 import sukun.minimalist.app.launcher.com.helper.LocaleHelper
+import sukun.minimalist.app.launcher.com.helper.applySystemBarInsets
 
 class LanguageFragment : Fragment() {
 
@@ -31,6 +32,7 @@ class LanguageFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        binding.root.applySystemBarInsets()
         populateLanguageList()
     }
 

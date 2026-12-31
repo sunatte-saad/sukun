@@ -30,6 +30,7 @@ class MyAccessibilityService : AccessibilityService() {
             when (intent?.action) {
                 ACTION_LOCK_SCREEN -> lockScreen()
                 ACTION_SHOW_RECENTS -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+                ACTION_EXPAND_NOTIFICATIONS -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
             }
         }
     }
@@ -200,6 +201,7 @@ class MyAccessibilityService : AccessibilityService() {
         val filter = IntentFilter().apply {
             addAction(ACTION_LOCK_SCREEN)
             addAction(ACTION_SHOW_RECENTS)
+            addAction(ACTION_EXPAND_NOTIFICATIONS)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(actionReceiver, filter, RECEIVER_NOT_EXPORTED)
@@ -223,6 +225,7 @@ class MyAccessibilityService : AccessibilityService() {
         private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
         const val ACTION_LOCK_SCREEN = "${BuildConfig.APPLICATION_ID}.ACTION_LOCK_SCREEN"
         const val ACTION_SHOW_RECENTS = "${BuildConfig.APPLICATION_ID}.ACTION_SHOW_RECENTS"
+        const val ACTION_EXPAND_NOTIFICATIONS = "${BuildConfig.APPLICATION_ID}.ACTION_EXPAND_NOTIFICATIONS"
 
         fun lockScreen(context: Context) {
             context.sendBroadcast(
@@ -235,6 +238,14 @@ class MyAccessibilityService : AccessibilityService() {
         fun showRecents(context: Context) {
             context.sendBroadcast(
                 Intent(ACTION_SHOW_RECENTS)
+                    .setPackage(context.packageName)
+                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            )
+        }
+
+        fun expandNotifications(context: Context) {
+            context.sendBroadcast(
+                Intent(ACTION_EXPAND_NOTIFICATIONS)
                     .setPackage(context.packageName)
                     .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             )

@@ -24,8 +24,8 @@ android {
         applicationId "sukun.minimalist.app.launcher.com"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode 116
-        versionName "v2.1.0"
+        versionCode 119
+        versionName "v2.1.2"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -47,6 +47,7 @@ android {
             signingConfig signingConfigs.release
             debuggable false
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
@@ -78,6 +79,7 @@ kotlin {
 
 dependencies {
     implementation fileTree(dir: "libs", include: ["*.jar"])
+    implementation libs.activity.ktx
     implementation libs.kotlin.stdlib
     implementation libs.core.ktx
     implementation libs.appcompat

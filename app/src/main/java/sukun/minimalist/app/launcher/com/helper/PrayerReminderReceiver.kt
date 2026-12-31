@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import sukun.minimalist.app.launcher.com.MainActivity
 import sukun.minimalist.app.launcher.com.R
 import sukun.minimalist.app.launcher.com.data.Constants
 import sukun.minimalist.app.launcher.com.data.Prefs
@@ -77,12 +78,23 @@ class PrayerReminderReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val launchPending = PendingIntent.getActivity(
+            context,
+            Constants.Prayer.NOTIFICATION_ID,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val prayerName = getPrayerName(context, prayerKey)
         val notification = NotificationCompat.Builder(context, Constants.Prayer.NOTIFICATION_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_bell)
             .setContentTitle(prayerName)
             .setContentText(context.getString(R.string.prayer_time_now))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(launchPending)
             .setAutoCancel(false)
             .addAction(0, context.getString(R.string.prayer_mark_done), markPending)
             .build()

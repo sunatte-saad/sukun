@@ -129,15 +129,26 @@ object HourlyChimeEffects {
             val blinks = 3
             val onMs = 200L
             val cycleMs = 400L
+            var completed = false
             for (i in 0 until blinks) {
                 val onAt = i * cycleMs
                 val offAt = onAt + onMs
                 handler.postDelayed({ setTorch(true) }, onAt)
                 handler.postDelayed({
                     setTorch(false)
-                    if (i == blinks - 1) releaseWakeLock(wakeLock)
+                    if (i == blinks - 1) {
+                        completed = true
+                        releaseWakeLock(wakeLock)
+                    }
                 }, offAt)
             }
+            // Safety off-guard in case a blink callback is skipped or delayed
+            handler.postDelayed({
+                if (!completed) {
+                    setTorch(false)
+                    releaseWakeLock(wakeLock)
+                }
+            }, FLASH_SEQUENCE_MS + 400L)
             return true
         } catch (_: Exception) {
             setTorch(false)
@@ -165,7 +176,7 @@ object HourlyChimeEffects {
         val prefs = Prefs(context)
         val timeLabel = sukun.minimalist.app.launcher.com.data.formatReminderTime(hour, 0, prefs.timeFormat24h)
         val notification = NotificationCompat.Builder(context, Constants.HourlyChime.NOTIFICATION_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_bell)
             .setContentTitle(context.getString(R.string.hourly_chime))
             .setContentText(timeLabel)
             .setPriority(NotificationCompat.PRIORITY_LOW)

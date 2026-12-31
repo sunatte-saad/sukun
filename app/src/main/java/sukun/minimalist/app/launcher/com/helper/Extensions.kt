@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
@@ -21,6 +22,11 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import androidx.annotation.RequiresApi
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.fragment.app.Fragment
+import androidx.navigation.NavOptions
+import androidx.navigation.fragment.findNavController
 import sukun.minimalist.app.launcher.com.BuildConfig
 import sukun.minimalist.app.launcher.com.R
 import sukun.minimalist.app.launcher.com.data.Constants
@@ -236,4 +242,43 @@ fun Long.hasBeenMinutes(minutes: Int): Boolean =
 
 fun Int.dpToPx(): Int {
     return (this * Resources.getSystem().displayMetrics.density).toInt()
+}
+
+fun Fragment.safeNavigate(
+    resId: Int,
+    args: Bundle? = null,
+    navOptions: NavOptions? = null,
+) {
+    if (!isAdded) return
+    try {
+        findNavController().navigate(resId, args, navOptions)
+    } catch (_: IllegalArgumentException) {
+    } catch (_: IllegalStateException) {
+    }
+}
+
+fun View.applySystemBarInsets(
+    applyTop: Boolean = true,
+    applyBottom: Boolean = true,
+    applySides: Boolean = true,
+    includeIme: Boolean = false,
+) {
+    val initialLeft = paddingLeft
+    val initialTop = paddingTop
+    val initialRight = paddingRight
+    val initialBottom = paddingBottom
+    ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+        val sys = insets.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+        )
+        val imeBottom = if (includeIme) insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
+        view.setPadding(
+            initialLeft + if (applySides) sys.left else 0,
+            initialTop + if (applyTop) sys.top else 0,
+            initialRight + if (applySides) sys.right else 0,
+            initialBottom + if (applyBottom) maxOf(sys.bottom, imeBottom) else 0,
+        )
+        insets
+    }
+    ViewCompat.requestApplyInsets(this)
 }

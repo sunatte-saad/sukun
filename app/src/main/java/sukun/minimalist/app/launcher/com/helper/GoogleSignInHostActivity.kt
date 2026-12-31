@@ -1,6 +1,8 @@
 package sukun.minimalist.app.launcher.com.helper
 
+import android.os.Build
 import android.os.Bundle
+import android.os.ResultReceiver
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
@@ -13,6 +15,8 @@ class GoogleSignInHostActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_WEB_CLIENT_ID = "web_client_id"
+        const val EXTRA_RESULT_RECEIVER = "result_receiver"
+        const val EXTRA_RESULT_DATA = "result_data"
         private const val RC_SIGN_IN = 4401
         private const val STATE_STARTED = "sign_in_started"
     }
@@ -67,6 +71,19 @@ class GoogleSignInHostActivity : AppCompatActivity() {
     private fun deliver(resultCode: Int, data: android.content.Intent?) {
         if (delivered) return
         delivered = true
-        GoogleAuthHelper.deliverGoogleSignInIntent(resultCode, data)
+        val receiver = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(EXTRA_RESULT_RECEIVER, ResultReceiver::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(EXTRA_RESULT_RECEIVER)
+        }
+        if (receiver != null) {
+            val bundle = Bundle().apply {
+                if (data != null) putParcelable(EXTRA_RESULT_DATA, data)
+            }
+            receiver.send(resultCode, bundle)
+        } else {
+            GoogleAuthHelper.deliverGoogleSignInIntent(resultCode, data)
+        }
     }
 }

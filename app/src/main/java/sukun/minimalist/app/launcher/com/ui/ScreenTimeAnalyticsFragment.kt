@@ -29,6 +29,7 @@ import sukun.minimalist.app.launcher.com.data.Prefs
 import sukun.minimalist.app.launcher.com.databinding.FragmentScreenTimeAnalyticsBinding
 import sukun.minimalist.app.launcher.com.helper.PremiumAccess
 import sukun.minimalist.app.launcher.com.helper.appUsagePermissionGranted
+import sukun.minimalist.app.launcher.com.helper.applySystemBarInsets
 import sukun.minimalist.app.launcher.com.helper.formattedTimeSpent
 import sukun.minimalist.app.launcher.com.helper.getColorFromAttr
 import sukun.minimalist.app.launcher.com.helper.usageStats.ComponentForegroundStat
@@ -56,6 +57,7 @@ class ScreenTimeAnalyticsFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        binding.root.applySystemBarInsets()
         binding.btnGrantUsageAccess.setOnClickListener {
             openUsageAccessSettings()
         }

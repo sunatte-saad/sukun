@@ -531,14 +531,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             focusDriftDetector.recordLaunch(packageName)
             prefs.cooldownLastLaunchedPkg = packageName
         } catch (e: SecurityException) {
-            try {
-                launcher.startMainActivity(component, android.os.Process.myUserHandle(), null, null)
-                prefs.pushRecentApp(packageName)
-                cooldownManager.recordLaunch(packageName)
-                prefs.cooldownLastLaunchedPkg = packageName
-            } catch (e: Exception) {
-                appContext.showToast(appContext.getString(R.string.unable_to_open_app))
-            }
+            appContext.showToast(appContext.getString(R.string.unable_to_open_app))
         } catch (e: Exception) {
             appContext.showToast(appContext.getString(R.string.unable_to_open_app))
         }

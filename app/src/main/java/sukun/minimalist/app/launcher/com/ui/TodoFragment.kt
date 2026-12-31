@@ -17,6 +17,7 @@ import sukun.minimalist.app.launcher.com.data.toTodoJson
 import sukun.minimalist.app.launcher.com.data.toTodoList
 import sukun.minimalist.app.launcher.com.databinding.FragmentTodoBinding
 import sukun.minimalist.app.launcher.com.databinding.ItemTodoBinding
+import sukun.minimalist.app.launcher.com.helper.applySystemBarInsets
 import sukun.minimalist.app.launcher.com.helper.showToast
 
 class TodoFragment : Fragment() {
@@ -41,6 +42,7 @@ class TodoFragment : Fragment() {
 
         refreshList()
 
+        binding.root.applySystemBarInsets(includeIme = true)
         binding.tvAddTodo.setOnClickListener { addTodo() }
         binding.etTodoInput.setOnEditorActionListener { _, actionId, event ->
             val isDone = actionId == EditorInfo.IME_ACTION_DONE ||

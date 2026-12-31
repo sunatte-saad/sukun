@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.ColorDrawable
+import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -103,6 +104,12 @@ object QiblaCompassDialog {
             return
         }
 
+        val declinationDeg = GeomagneticField(
+            lat.toFloat(),
+            lon.toFloat(),
+            0f,
+            System.currentTimeMillis(),
+        ).declination
         val qiblaBearing = Qibla(Coordinates(lat, lon)).direction.toFloat()
         val dialSize = (210 * d).toInt()
         val dialView = QiblaDialView(context, primaryColor, mutedColor).apply {
@@ -156,6 +163,7 @@ object QiblaCompassDialog {
         var smoothedAzimuth = 0f
         var hasAzimuth = false
         var wasAligned = false
+        var lowAccuracy = false
         val gravityVals = FloatArray(3)
         val geomagVals = FloatArray(3)
         var hasGravity = false
@@ -163,7 +171,8 @@ object QiblaCompassDialog {
         val rotMatrix = FloatArray(9)
         val orientation = FloatArray(3)
 
-        fun applyAzimuth(rawDeg: Float) {
+        fun applyAzimuth(rawMagneticDeg: Float) {
+            val rawDeg = rawMagneticDeg + declinationDeg
             val normalized = ((rawDeg % 360f) + 360f) % 360f
             smoothedAzimuth = if (!hasAzimuth) {
                 hasAzimuth = true
@@ -191,7 +200,11 @@ object QiblaCompassDialog {
                 delta > 0f -> "Turn right · ${absDelta.roundToInt()}°"
                 else -> "Turn left · ${absDelta.roundToInt()}°"
             }
-            hintTv.text = "Qibla bearing ${qiblaBearing.roundToInt()}° · Heading ${smoothedAzimuth.roundToInt()}°"
+            hintTv.text = if (lowAccuracy) {
+                "Move phone in a figure-8 to calibrate · Qibla ${qiblaBearing.roundToInt()}°"
+            } else {
+                "Qibla bearing ${qiblaBearing.roundToInt()}° · Heading ${smoothedAzimuth.roundToInt()}°"
+            }
         }
 
         val listener = object : SensorEventListener {
@@ -221,7 +234,10 @@ object QiblaCompassDialog {
                 }
             }
 
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+                lowAccuracy = accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE ||
+                    accuracy == SensorManager.SENSOR_STATUS_ACCURACY_LOW
+            }
         }
 
         val registered = when {

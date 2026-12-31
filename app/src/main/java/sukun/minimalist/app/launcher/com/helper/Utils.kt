@@ -158,7 +158,7 @@ suspend fun getAppsList(
                 }
                 for ((packageName, activities) in activitiesByPackage) {
                     val app = selectLauncherActivity(context, packageName, activities)
-                    val appLabelShown = prefs.getAppRenameLabel(packageName)
+                    val appLabelShown = prefs.getAppRenameLabel(packageName, profile)
                         .ifBlank { app.label.toString() }
                     val appModel = AppModel.App(
                         appLabel = appLabelShown,
@@ -328,7 +328,7 @@ suspend fun getPrivateSpaceApps(
             }
             for ((packageName, activities) in activitiesByPackage) {
                 val app = selectLauncherActivity(context, packageName, activities)
-                val appLabelShown = prefs.getAppRenameLabel(packageName)
+                val appLabelShown = prefs.getAppRenameLabel(packageName, privateSpaceHandle)
                     .ifBlank { app.label.toString() }
                 appList.add(
                     AppModel.App(
@@ -622,6 +622,7 @@ private suspend fun setWallpaperBitmap(appContext: Context, originalImageBitmap:
             }
             if (width <= 0 || height <= 0) return@withContext false
             scaledBitmap = getWallpaperBitmap(originalImageBitmap, width, height)
+            if (!originalImageBitmap.isRecycled) originalImageBitmap.recycle()
             readableBitmap = enhanceWallpaperReadability(scaledBitmap, darkWallpaper)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 wallpaperManager.setBitmap(
@@ -654,7 +655,7 @@ private suspend fun setWallpaperBitmap(appContext: Context, originalImageBitmap:
 private const val LOCAL_WALLPAPER_PREFIX = "local:"
 
 private fun enhanceWallpaperReadability(bitmap: Bitmap, darkWallpaper: Boolean): Bitmap {
-    val mutableBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, true)
+    val mutableBitmap = if (bitmap.isMutable) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, true)
     val canvas = Canvas(mutableBitmap)
 
     // Apply a global scrim so app text stays legible on noisy backgrounds.
@@ -951,6 +952,16 @@ fun Context.getFocusModeAllowedPackages(prefs: Prefs): Set<String> {
         "com.android.permissioncontroller",
         "com.android.packageinstaller",
         "com.google.android.packageinstaller",
+        // Samsung & Chinese OEM dialer, installer & security components
+        "com.samsung.android.dialer",
+        "com.samsung.android.incallui",
+        "com.samsung.android.packageinstaller",
+        "com.miui.securitycenter",
+        "com.miui.packageinstaller",
+        "com.oplus.safecenter",
+        "com.coloros.safecenter",
+        "com.vivo.permissionmanager",
+        "com.huawei.systemmanager",
     )
 
     for (location in 1..prefs.homeAppsNum) {
@@ -1426,7 +1437,11 @@ fun expandNotificationDrawer(context: Context) {
         val method = statusBarManager.getMethod("expandNotificationsPanel")
         method.invoke(statusBarService)
     } catch (e: Exception) {
-        e.printStackTrace()
+        if (isAccessServiceEnabled(context)) {
+            MyAccessibilityService.expandNotifications(context)
+        } else {
+            e.printStackTrace()
+        }
     }
 }
 
@@ -1498,16 +1513,7 @@ fun isAccessServiceEnabled(context: Context): Boolean {
 }
 
 fun isTablet(context: Context): Boolean {
-    val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    val metrics = DisplayMetrics()
-    @Suppress("DEPRECATION")
-    windowManager.defaultDisplay.getMetrics(metrics)
-    if (metrics.xdpi <= 0f || metrics.ydpi <= 0f) return false
-    val widthInches = metrics.widthPixels / metrics.xdpi
-    val heightInches = metrics.heightPixels / metrics.ydpi
-    val diagonalInches = sqrt(widthInches.toDouble().pow(2.0) + heightInches.toDouble().pow(2.0))
-    if (diagonalInches >= 7.0) return true
-    return false
+    return context.resources.configuration.smallestScreenWidthDp >= 600
 }
 
 fun Context.isDarkThemeOn(): Boolean {

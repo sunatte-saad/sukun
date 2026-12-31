@@ -56,7 +56,11 @@ class PinItemActivity : AppCompatActivity() {
             .setTitle("Pin shortcut")
             .setMessage("Add \"$label\" shortcut?")
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                val success = pinItemRequest.accept()
+                val success = try {
+                    pinItemRequest.accept()
+                } catch (_: Exception) {
+                    false
+                }
                 val message = when (success) {
                     true -> "Shortcut pinned successfully"
                     false -> "Failed to pin shortcut"

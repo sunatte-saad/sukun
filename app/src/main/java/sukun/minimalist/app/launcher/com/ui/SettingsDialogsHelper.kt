@@ -361,16 +361,22 @@ object SettingsDialogsHelper {
         val cta = view.findViewById<TextView>(R.id.btnProUpgradeCta)
         val dismiss = view.findViewById<TextView>(R.id.btnProDismiss)
 
+        val isFreeForNow = PremiumAccess.ALL_PREMIUM_FREE_FOR_NOW
         val isPro = prefs.isProUser
         val trialActive = PremiumAccess.isTrialActive(prefs)
         val trialDays = PremiumAccess.trialDaysRemaining(prefs)
 
         pill.text = when {
+            isFreeForNow -> "Free · All Unlocked"
             isPro -> "Pro Active"
             trialActive -> "${trialDays}d trial left"
             else -> "Free plan"
         }
-        if (isPro) {
+        if (isFreeForNow) {
+            subtitle.text = "All Pro features are free and unlocked for you right now — no payment needed."
+            cta.text = "Done"
+            dismiss.isVisible = false
+        } else if (isPro) {
             subtitle.text = "Thank you for supporting Sukun. All Pro features are unlocked on your account."
             cta.text = "Done"
             dismiss.isVisible = false
@@ -436,7 +442,7 @@ object SettingsDialogsHelper {
         cta.setOnClickListener { v ->
             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             dialog.dismiss()
-            if (!isPro) onUpgrade()
+            if (!isPro && !isFreeForNow) onUpgrade()
         }
         dismiss.setOnClickListener { dialog.dismiss() }
         dialog.show()

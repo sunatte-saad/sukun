@@ -7,17 +7,21 @@ import sukun.minimalist.app.launcher.com.data.Prefs
 object PremiumAccess {
 
     const val LOCKED_ALPHA = 0.35f
+    const val ALL_PREMIUM_FREE_FOR_NOW = true
 
-    fun hasPremiumAccess(prefs: Prefs): Boolean = prefs.isProUser || isTrialActive(prefs)
+    fun hasPremiumAccess(prefs: Prefs): Boolean =
+        ALL_PREMIUM_FREE_FOR_NOW || prefs.isProUser || isTrialActive(prefs)
 
     fun isTrialActive(prefs: Prefs): Boolean {
+        if (ALL_PREMIUM_FREE_FOR_NOW) return false
         if (prefs.isProUser) return false
         val start = prefs.firstOpenTime
         if (start == 0L) return true
         return (System.currentTimeMillis() - start) in 0 until Constants.PREMIUM_TRIAL_DURATION_MS
     }
 
-    fun trialExpired(prefs: Prefs): Boolean = !prefs.isProUser && !isTrialActive(prefs)
+    fun trialExpired(prefs: Prefs): Boolean =
+        !ALL_PREMIUM_FREE_FOR_NOW && !prefs.isProUser && !isTrialActive(prefs)
 
     fun trialDaysRemaining(prefs: Prefs): Int {
         if (prefs.isProUser || !isTrialActive(prefs)) return 0

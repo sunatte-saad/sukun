@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
@@ -18,6 +19,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import sukun.minimalist.app.launcher.com.R
@@ -35,8 +37,15 @@ class AzanPlaybackService : Service() {
     private var playbackToken = 0
     private var screenOffReceiver: BroadcastReceiver? = null
     private var audioManager: AudioManager? = null
+    private val volumeLock = Any()
+    @Volatile
     private var boostedAlarmVolumeFrom: Int? = null
+    @Volatile
     private var boostedAlarmVolumeTo: Int? = null
+    @Volatile
+    private var wakeLock: PowerManager.WakeLock? = null
+    @Volatile
+    private var audioFocusRequest: AudioFocusRequest? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -73,6 +82,9 @@ class AzanPlaybackService : Service() {
         playbackToken++
         val player = mediaPlayer
         mediaPlayer = null
+        restoreAlarmVolume()
+        abandonAudioFocus()
+        releaseWakeLock()
         playbackHandler.post {
             releasePlayer(player)
             restoreAlarmVolume()
@@ -104,6 +116,12 @@ class AzanPlaybackService : Service() {
 
         val player = MediaPlayer()
         try {
+            if (!requestAzanAudioFocus()) {
+                player.release()
+                stopSelf()
+                return
+            }
+            acquireWakeLock()
             boostAlarmVolume()
             player.setAudioAttributes(
                 AudioAttributes.Builder()
@@ -155,6 +173,8 @@ class AzanPlaybackService : Service() {
             player.release()
         } catch (_: Exception) {
         }
+        abandonAudioFocus()
+        releaseWakeLock()
     }
 
     private fun registerScreenOffStopReceiver() {
@@ -175,24 +195,97 @@ class AzanPlaybackService : Service() {
 
     private fun boostAlarmVolume() {
         val manager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        audioManager = manager
-        val maxVolume = manager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-        val currentVolume = manager.getStreamVolume(AudioManager.STREAM_ALARM)
-        if (maxVolume <= 0 || currentVolume >= maxVolume) return
-        boostedAlarmVolumeFrom = currentVolume
-        boostedAlarmVolumeTo = maxVolume
-        manager.setStreamVolume(AudioManager.STREAM_ALARM, maxVolume, 0)
+        synchronized(volumeLock) {
+            audioManager = manager
+            val maxVolume = manager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            val currentVolume = manager.getStreamVolume(AudioManager.STREAM_ALARM)
+            if (maxVolume <= 0 || currentVolume >= maxVolume) return
+            if (boostedAlarmVolumeFrom == null) {
+                boostedAlarmVolumeFrom = currentVolume
+            }
+            boostedAlarmVolumeTo = maxVolume
+            manager.setStreamVolume(AudioManager.STREAM_ALARM, maxVolume, 0)
+        }
     }
 
     private fun restoreAlarmVolume() {
-        val manager = audioManager ?: return
-        val initialVolume = boostedAlarmVolumeFrom ?: return
-        val boostedVolume = boostedAlarmVolumeTo ?: return
-        if (manager.getStreamVolume(AudioManager.STREAM_ALARM) == boostedVolume) {
-            manager.setStreamVolume(AudioManager.STREAM_ALARM, initialVolume, 0)
+        synchronized(volumeLock) {
+            val manager = audioManager ?: return
+            val initialVolume = boostedAlarmVolumeFrom ?: return
+            val boostedVolume = boostedAlarmVolumeTo ?: return
+            if (manager.getStreamVolume(AudioManager.STREAM_ALARM) == boostedVolume) {
+                manager.setStreamVolume(AudioManager.STREAM_ALARM, initialVolume, 0)
+            }
+            boostedAlarmVolumeFrom = null
+            boostedAlarmVolumeTo = null
         }
-        boostedAlarmVolumeFrom = null
-        boostedAlarmVolumeTo = null
+    }
+
+    private fun requestAzanAudioFocus(): Boolean {
+        val manager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
+        audioManager = manager
+        val mode = manager.mode
+        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION) {
+            return false
+        }
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(attrs)
+                .setOnAudioFocusChangeListener { change ->
+                    if (change == AudioManager.AUDIOFOCUS_LOSS ||
+                        change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                    ) {
+                        stopSelf()
+                    }
+                }
+                .build()
+            audioFocusRequest = req
+            manager.requestAudioFocus(req) != AudioManager.AUDIOFOCUS_REQUEST_FAILED
+        } else {
+            @Suppress("DEPRECATION")
+            manager.requestAudioFocus(null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) !=
+                AudioManager.AUDIOFOCUS_REQUEST_FAILED
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val manager = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { manager.abandonAudioFocusRequest(it) }
+                audioFocusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                manager.abandonAudioFocus(null)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun acquireWakeLock() {
+        try {
+            val existing = wakeLock
+            if (existing?.isHeld == true) return
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sukun:azan_playback").apply {
+                setReferenceCounted(false)
+                acquire(5 * 60 * 1000L)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            val wl = wakeLock
+            wakeLock = null
+            if (wl?.isHeld == true) wl.release()
+        } catch (_: Exception) {
+        }
     }
 
     private fun buildNotification(prayerKey: String): Notification {
@@ -205,7 +298,7 @@ class AzanPlaybackService : Service() {
             )
         }
         return NotificationCompat.Builder(this, Constants.Prayer.NOTIFICATION_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_bell)
             .setContentTitle(getString(R.string.prayer_reminder))
             .setContentText(prayerName)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

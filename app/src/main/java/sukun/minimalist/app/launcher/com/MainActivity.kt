@@ -15,12 +15,14 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.graphics.Color
 import android.graphics.RectF
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
@@ -75,8 +77,8 @@ import sukun.minimalist.app.launcher.com.helper.TrialReminder
 import sukun.minimalist.app.launcher.com.helper.showToast
 import sukun.minimalist.app.launcher.com.helper.turnOffSukunLauncher
 import sukun.minimalist.app.launcher.com.helper.dpToPx
+import sukun.minimalist.app.launcher.com.helper.applySystemBarInsets
 import sukun.minimalist.app.launcher.com.helper.getColorFromAttr
-import sukun.minimalist.app.launcher.com.ui.AppTourController
 import androidx.appcompat.app.AlertDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -146,7 +148,6 @@ class MainActivity : AppCompatActivity() {
     private var trialReminderDialogShowing = false
     private var featureNudgeDialogShowing = false
     private var foregroundSessionStartedAt = 0L
-    private var appTourController: AppTourController? = null
 
     override fun attachBaseContext(context: Context) {
         val config = Configuration(context.resources.configuration)
@@ -159,6 +160,12 @@ class MainActivity : AppCompatActivity() {
         prefs = Prefs(this)
         AppCompatDelegate.setDefaultNightMode(prefs.resolveLaunchNightMode())
         theme.applyStyle(prefs.resolveFontOverlayRes(), true)
+        val barStyle = if (prefs.isEffectivelyDarkTheme()) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -167,17 +174,14 @@ class MainActivity : AppCompatActivity() {
         navController = this.findNavController(R.id.nav_host_fragment)
         viewModel = ViewModelProvider(this)[MainViewModel::class.java]
 
-        val tourOverlay = findViewById<View>(R.id.appTourOverlay)
-        appTourController = AppTourController(
-            overlay = tourOverlay,
-            isDefaultLauncher = { isSukunDefault(this) },
-            onRequestDefaultLauncher = { requestHomeRole() },
-            onFinished = { viewModel.skipOnboarding() },
-        )
-
         val onBackPressedCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (appTourController?.handleBack() == true) return
+                if (viewModel.isOnboardingActive()) {
+                    if (viewModel.onboardingGoBack()) {
+                        handleOnboardingBackNavigation(viewModel.onboardingStepIndex.value ?: 0)
+                    }
+                    return
+                }
                 if (navController.currentDestination?.id != R.id.mainFragment) {
                     if (!navController.popBackStack()) {
                     }
@@ -192,7 +196,9 @@ class MainActivity : AppCompatActivity() {
             viewModel.firstOpen(true)
             prefs.firstOpen = false
             prefs.firstOpenTime = System.currentTimeMillis()
-            showToast(R.string.premium_trial_started)
+            if (!PremiumAccess.ALL_PREMIUM_FREE_FOR_NOW) {
+                showToast(R.string.premium_trial_started)
+            }
             viewModel.setDefaultClockApp()
         }
         enforcePremiumExpiry()
@@ -222,7 +228,7 @@ class MainActivity : AppCompatActivity() {
             viewModel.setWallpaperWorker(runImmediately = false)
         }
 
-        window.addFlags(FLAG_LAYOUT_NO_LIMITS)
+        binding.onboardingLayout.applySystemBarInsets(applyTop = false, applyBottom = true, applySides = true)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             profileReceiver = object : BroadcastReceiver() {
@@ -270,7 +276,6 @@ class MainActivity : AppCompatActivity() {
         enforcePremiumExpiry()
         if (!isRecreating) maybeShowTrialReminder()
         viewModel.isSukunDefault()
-        appTourController?.refreshDefaultLauncherState()
         checkOnboardingLauncherStep()
         if (viewModel.isOnboardingActive()) {
             restoreOnboardingTourUi()
@@ -528,15 +533,22 @@ class MainActivity : AppCompatActivity() {
             }
         }
         viewModel.onboardingActive.observe(this) { active ->
-            binding.onboardingLayout.visibility = View.GONE
-            binding.onboardingSpotlight.clear()
             if (active == true) {
-                appTourController?.show()
+                binding.onboardingLayout.visibility = View.VISIBLE
+                val stepIndex = viewModel.onboardingStepIndex.value ?: 0
+                updateOnboardingPanel(stepIndex)
+                syncOnboardingNavigation(stepIndex)
             } else {
-                appTourController?.dismiss()
+                binding.onboardingLayout.visibility = View.GONE
+                binding.onboardingSpotlight.clear()
             }
         }
-        viewModel.onboardingStepIndex.observe(this) { /* Handled by full-screen AppTourController */ }
+        viewModel.onboardingStepIndex.observe(this) { stepIndex ->
+            if (viewModel.isOnboardingActive()) {
+                updateOnboardingPanel(stepIndex)
+                syncOnboardingNavigation(stepIndex)
+            }
+        }
         viewModel.isSukunDefault.observe(this) { /* no-op */ }
     }
 
@@ -620,7 +632,10 @@ class MainActivity : AppCompatActivity() {
             viewModel.isSukunDefault()
             viewModel.refreshHome.postValue(false)
             binding.root.post {
-                appTourController?.refreshDefaultLauncherState()
+                checkOnboardingLauncherStep()
+                if (viewModel.isOnboardingActive()) {
+                    updateOnboardingPanel(viewModel.onboardingStepIndex.value ?: 0)
+                }
             }
         }
     }
@@ -783,13 +798,10 @@ class MainActivity : AppCompatActivity() {
     private fun restoreOnboardingTourUi() {
         if (!viewModel.isOnboardingActive()) return
         try {
-            binding.onboardingLayout.visibility = View.GONE
-            binding.onboardingSpotlight.clear()
-            if (appTourController?.isShowing() != true) {
-                appTourController?.show()
-            } else {
-                appTourController?.refreshDefaultLauncherState()
-            }
+            val stepIndex = viewModel.onboardingStepIndex.value ?: 0
+            binding.onboardingLayout.visibility = View.VISIBLE
+            updateOnboardingPanel(stepIndex)
+            syncOnboardingNavigation(stepIndex)
         } catch (e: Exception) {
             android.util.Log.w("Sukun", "Failed to restore onboarding UI", e)
         }
@@ -1032,7 +1044,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyFirstRunHomeFeatures() {
-        prefs.clockStyle = Constants.ClockStyle.DAY_RING
+        prefs.clockStyle = Constants.ClockStyle.GLASS_HOUR
         prefs.appTheme = AppCompatDelegate.MODE_NIGHT_YES
         prefs.showStatusBar = false
         prefs.dailyWallpaper = true
@@ -1042,6 +1054,7 @@ class MainActivity : AppCompatActivity() {
         prefs.showTodoOnHome = true
         prefs.hourlyChimeEnabled = true
         prefs.hourlyChimeStyle = Constants.ChimeStyle.SOUND
+        prefs.hourlyChimeSound = Constants.ChimeSound.DEFAULT
         prefs.hourlyChimeStartHour = prefs.dayStartHour
         prefs.hourlyChimeEndHour = prefs.dayEndHour
         prefs.showWeatherOnHome = false
@@ -1345,8 +1358,6 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         isRecreating = true
         dismissOverlayDialogs()
-        appTourController?.dismiss()
-        appTourController = null
         window?.decorView?.post {
             if (!isFinishing && !isDestroyed) {
                 recreate()
@@ -1358,8 +1369,6 @@ class MainActivity : AppCompatActivity() {
     fun restartAfterSettingsImport() {
         if (isFinishing || isDestroyed) return
         dismissOverlayDialogs()
-        appTourController?.dismiss()
-        appTourController = null
         viewModelStore.clear()
         safeRecreate()
     }
@@ -1485,8 +1494,6 @@ class MainActivity : AppCompatActivity() {
         firstRunIntroJob?.cancel()
         firstRunIntroJob = null
         dismissOverlayDialogs()
-        appTourController?.dismiss()
-        appTourController = null
         syncDirtyListener?.let { prefs.unregisterSyncDirtyListener(it) }
         syncDirtyListener = null
         premiumBillingManager?.endConnection()

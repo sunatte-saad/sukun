@@ -2,6 +2,8 @@ package sukun.minimalist.app.launcher.com.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Process
+import android.os.UserHandle
 import android.view.Gravity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
@@ -491,7 +493,7 @@ class Prefs(context: Context) {
         set(value) = prefs.edit { putInt(DATE_TIME_VISIBILITY, value) }
 
     var clockStyle: String
-        get() = prefs.getString(CLOCK_STYLE, Constants.ClockStyle.DAY_RING).toString()
+        get() = prefs.getString(CLOCK_STYLE, Constants.ClockStyle.GLASS_HOUR).toString()
         set(value) = prefs.edit { putString(CLOCK_STYLE, value) }
 
     var dayStartHour: Int
@@ -774,7 +776,7 @@ class Prefs(context: Context) {
         set(value) = prefs.edit { putString(HOURLY_CHIME_STYLE, value) }
 
     var hourlyChimeSound: String
-        get() = prefs.getString(HOURLY_CHIME_SOUND, Constants.ChimeSound.BUNDLED).toString()
+        get() = prefs.getString(HOURLY_CHIME_SOUND, Constants.ChimeSound.DEFAULT).toString()
         set(value) = prefs.edit { putString(HOURLY_CHIME_SOUND, value) }
 
     var hourlyChimeCustomUri: String
@@ -1263,9 +1265,17 @@ class Prefs(context: Context) {
         if (appPackageSwipeRight == packageName) appActivityClassNameSwipeRight = activityClassName
     }
 
-    fun getAppRenameLabel(appPackage: String): String = prefs.getString(appPackage, "").toString()
+    fun getAppRenameLabel(appPackage: String, user: UserHandle? = null): String {
+        if (user != null && user != Process.myUserHandle()) {
+            return prefs.getString("$appPackage|$user", "").toString()
+        }
+        return prefs.getString(appPackage, "").toString()
+    }
 
-    fun setAppRenameLabel(appPackage: String, renameLabel: String) = prefs.edit { putString(appPackage, renameLabel) }
+    fun setAppRenameLabel(appPackage: String, renameLabel: String, user: UserHandle? = null) {
+        val key = if (user != null && user != Process.myUserHandle()) "$appPackage|$user" else appPackage
+        prefs.edit { putString(key, renameLabel) }
+    }
 
     fun pushRecentApp(packageName: String, maxSize: Int = 6) {
         if (packageName.isBlank()) return

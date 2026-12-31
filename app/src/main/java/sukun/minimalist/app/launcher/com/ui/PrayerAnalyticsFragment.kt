@@ -16,6 +16,7 @@ import sukun.minimalist.app.launcher.com.data.Constants
 import sukun.minimalist.app.launcher.com.data.Prefs
 import sukun.minimalist.app.launcher.com.databinding.FragmentPrayerAnalyticsBinding
 import sukun.minimalist.app.launcher.com.helper.dpToPx
+import sukun.minimalist.app.launcher.com.helper.applySystemBarInsets
 import sukun.minimalist.app.launcher.com.helper.formatPrayerClockTime
 import sukun.minimalist.app.launcher.com.helper.getColorFromAttr
 import sukun.minimalist.app.launcher.com.helper.getTodayPrayerStartMillis
@@ -49,6 +50,7 @@ class PrayerAnalyticsFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        binding.root.applySystemBarInsets()
         binding.cardMonthTile.setOnClickListener { v ->
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             expandedDetail = if (expandedDetail == ExpandedDetail.MONTH) ExpandedDetail.NONE else ExpandedDetail.MONTH

@@ -82,7 +82,7 @@ class PremiumBillingManager(
     }
 
     fun launchPremiumPurchase() {
-        if (prefs.isProUser) {
+        if (PremiumAccess.ALL_PREMIUM_FREE_FOR_NOW || prefs.isProUser) {
             runOnUiSafe { activity.showToast(R.string.premium_already_active) }
             return
         }
@@ -197,7 +197,7 @@ class PremiumBillingManager(
                 purchases
                     .filter { it.products.contains(Constants.PREMIUM_PRODUCT_ID) }
                     .forEach { handlePurchase(it, showToast = false) }
-            } else {
+            } else if (!PremiumAccess.ALL_PREMIUM_FREE_FOR_NOW) {
                 prefs.revokePremium()
             }
             runOnUiSafe { onPremiumStatusChanged?.invoke() }

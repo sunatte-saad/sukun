@@ -108,7 +108,7 @@ object FirstRunSetup {
         prefs.mindfulMorningEnabled = true
         prefs.dayStartHour = hour.coerceIn(0, 23)
         prefs.hourlyChimeStartHour = hour.coerceIn(0, 23)
-        prefs.clockStyle = Constants.ClockStyle.DAY_RING
+        prefs.clockStyle = Constants.ClockStyle.GLASS_HOUR
     }
 
     private fun applyRestTime(prefs: Prefs, hour: Int, minute: Int) {
@@ -121,5 +121,6 @@ object FirstRunSetup {
         prefs.hourlyChimeEndHour = endHour
         prefs.hourlyChimeEnabled = true
         prefs.hourlyChimeStyle = Constants.ChimeStyle.SOUND
+        prefs.hourlyChimeSound = Constants.ChimeSound.DEFAULT
     }
 }

@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import sukun.minimalist.app.launcher.com.data.Prefs
@@ -23,6 +25,7 @@ object AccountSyncManager {
 
     @Volatile
     private var lastOnResumeDriveCheckMs = 0L
+    private val syncMutex = Mutex()
 
     fun shouldCheckDrivePullOnResume(): Boolean {
         val now = System.currentTimeMillis()
@@ -43,13 +46,13 @@ object AccountSyncManager {
     }
 
     /** Silent background sync — push local changes; pull only when local data is empty. */
-    suspend fun runScheduledSync(context: Context) {
+    suspend fun runScheduledSync(context: Context) = syncMutex.withLock {
         val appContext = context.applicationContext
-        if (!Prefs(appContext).isSignedIn) return
+        if (!Prefs(appContext).isSignedIn) return@withLock
         AnalyticsRollupManager.ensureCurrent(appContext)
-        val token = driveToken(appContext, activity = null) ?: return
+        val token = driveToken(appContext, activity = null) ?: return@withLock
         val remote = GoogleDriveBackupHelper.download(appContext, token)
-        val outcome = evaluateDrivePull(
+        val outcome = evaluateDrivePullUnlocked(
             appContext,
             activity = null,
             autoApplyIfEmpty = true,
@@ -59,11 +62,11 @@ object AccountSyncManager {
         when (outcome) {
             is DrivePullOutcome.Applied -> {
                 Log.i(TAG, "scheduled sync applied remote backup")
-                return
+                return@withLock
             }
             else -> Unit
         }
-        pushToDriveIfLocalNewer(
+        pushToDriveIfLocalNewerUnlocked(
             appContext,
             force = false,
             activity = null,
@@ -181,6 +184,16 @@ object AccountSyncManager {
         autoApplyIfEmpty: Boolean = true,
         prefetchedRemote: GoogleDriveBackupHelper.RemoteBackup? = null,
         hasPrefetchedRemote: Boolean = false,
+    ): DrivePullOutcome = syncMutex.withLock {
+        evaluateDrivePullUnlocked(context, activity, autoApplyIfEmpty, prefetchedRemote, hasPrefetchedRemote)
+    }
+
+    private suspend fun evaluateDrivePullUnlocked(
+        context: Context,
+        activity: Activity? = null,
+        autoApplyIfEmpty: Boolean = true,
+        prefetchedRemote: GoogleDriveBackupHelper.RemoteBackup? = null,
+        hasPrefetchedRemote: Boolean = false,
     ): DrivePullOutcome {
         val appContext = context.applicationContext
         val prefs = Prefs(appContext)
@@ -231,6 +244,20 @@ object AccountSyncManager {
 
     /** Upload only when this device has changes newer than Drive. Never silently overwrites local. */
     suspend fun pushToDriveIfLocalNewer(
+        context: Context,
+        force: Boolean = false,
+        activity: Activity? = null,
+        overwriteRemote: Boolean = false,
+        prefetchedToken: String? = null,
+        prefetchedRemote: GoogleDriveBackupHelper.RemoteBackup? = null,
+        hasPrefetchedRemote: Boolean = false,
+    ): Boolean = syncMutex.withLock {
+        pushToDriveIfLocalNewerUnlocked(
+            context, force, activity, overwriteRemote, prefetchedToken, prefetchedRemote, hasPrefetchedRemote
+        )
+    }
+
+    private suspend fun pushToDriveIfLocalNewerUnlocked(
         context: Context,
         force: Boolean = false,
         activity: Activity? = null,
@@ -307,19 +334,19 @@ object AccountSyncManager {
     }
 
     /** Pull (with confirm gate) then push if local still newer. */
-    suspend fun syncNow(context: Context, forcePush: Boolean = false, activity: Activity? = null) {
+    suspend fun syncNow(context: Context, forcePush: Boolean = false, activity: Activity? = null) = syncMutex.withLock {
         val appContext = context.applicationContext
-        val token = driveToken(appContext, activity) ?: return
+        val token = driveToken(appContext, activity) ?: return@withLock
         val remote = GoogleDriveBackupHelper.download(appContext, token)
-        val outcome = evaluateDrivePull(
+        val outcome = evaluateDrivePullUnlocked(
             appContext,
             activity,
             autoApplyIfEmpty = true,
             prefetchedRemote = remote,
             hasPrefetchedRemote = true,
         )
-        if (outcome is DrivePullOutcome.Applied) return
-        pushToDriveIfLocalNewer(
+        if (outcome is DrivePullOutcome.Applied) return@withLock
+        pushToDriveIfLocalNewerUnlocked(
             appContext,
             force = forcePush,
             activity = activity,
@@ -329,7 +356,7 @@ object AccountSyncManager {
         )
     }
 
-    suspend fun onSignInSuccess(context: Context, activity: Activity): SyncResult {
+    suspend fun onSignInSuccess(context: Context, activity: Activity): SyncResult = syncMutex.withLock {
         val appContext = context.applicationContext
         val prefs = Prefs(appContext)
         if (prefs.accountTrialStart == 0L && prefs.firstOpenTime > 0L) {
@@ -340,11 +367,11 @@ object AccountSyncManager {
         }
         AnalyticsRollupManager.ensureCurrent(appContext)
         val token = GoogleDriveAuthHelper.getAccessToken(appContext, activity)
-            ?: return SyncResult.Error("Google Drive access was not granted")
+            ?: return@withLock SyncResult.Error("Google Drive access was not granted")
         val remote = GoogleDriveBackupHelper.download(appContext, token)
         val hadDriveBackup = remote != null
-        return when (
-            val outcome = evaluateDrivePull(
+        return@withLock when (
+            val outcome = evaluateDrivePullUnlocked(
                 appContext,
                 activity,
                 autoApplyIfEmpty = true,
@@ -357,7 +384,7 @@ object AccountSyncManager {
             is DrivePullOutcome.Applied ->
                 SyncResult.Success(restored = true)
             DrivePullOutcome.Skipped -> {
-                pushToDriveIfLocalNewer(
+                pushToDriveIfLocalNewerUnlocked(
                     appContext,
                     force = true,
                     activity = activity,
@@ -370,7 +397,7 @@ object AccountSyncManager {
         }
     }
 
-    suspend fun deleteCloudData(context: Context, activity: Activity? = null): Boolean {
+    suspend fun deleteCloudData(context: Context, activity: Activity? = null): Boolean = syncMutex.withLock {
         val appContext = context.applicationContext
         val prefs = Prefs(appContext)
         val token = driveToken(appContext, activity)
@@ -384,7 +411,7 @@ object AccountSyncManager {
             prefs.syncLastUploadAt = 0L
             prefs.syncDeclinedRemoteUpdatedAt = 0L
         }
-        return success
+        return@withLock success
     }
 
     fun signOut() {

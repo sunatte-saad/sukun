@@ -65,6 +65,8 @@ import sukun.minimalist.app.launcher.com.helper.appUsagePermissionGranted
 import sukun.minimalist.app.launcher.com.helper.asGreyscale
 import sukun.minimalist.app.launcher.com.helper.canOpenNotificationsInFocusMode
 import sukun.minimalist.app.launcher.com.helper.dpToPx
+import sukun.minimalist.app.launcher.com.helper.applySystemBarInsets
+import sukun.minimalist.app.launcher.com.helper.safeNavigate
 import sukun.minimalist.app.launcher.com.helper.applyLauncherStatusBarVisibility
 import sukun.minimalist.app.launcher.com.helper.expandNotificationDrawer
 import sukun.minimalist.app.launcher.com.helper.getFocusModeStatus
@@ -106,7 +108,7 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
 
     private lateinit var prefs: Prefs
     private lateinit var viewModel: MainViewModel
-    private lateinit var deviceManager: DevicePolicyManager
+    private var deviceManager: DevicePolicyManager? = null
     private var focusModeJob: Job? = null
     private var prayerJob: Job? = null
     private var dateTimeJob: Job? = null
@@ -142,11 +144,12 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
             ViewModelProvider(this)[MainViewModel::class.java]
         } ?: throw Exception("Invalid Activity")
 
-        deviceManager = context?.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        deviceManager = context?.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
         defaultHomeAppsPaddingTop = binding.homeAppsLayout.paddingTop
         defaultHomeAppsPaddingBottom = binding.homeAppsLayout.paddingBottom
 
         binding.mainLayout.layoutTransition = null
+        binding.homeAppsLayout.applySystemBarInsets(applyTop = false, applyBottom = true, applySides = true)
         initObservers()
         setupHomeOnboardingSpotlight()
         setHomeAlignment(prefs.homeAlignment)
@@ -417,7 +420,9 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
         binding.ringDate.setOnTouchListener(getViewSwipeTouchListener(context, binding.ringDate))
         binding.glassHourClock.setOnTouchListener(getViewSwipeTouchListener(context, binding.glassHourClock))
         binding.glassHourDate.setOnTouchListener(getViewSwipeTouchListener(context, binding.glassHourDate))
-        binding.weatherText?.setOnTouchListener(getViewSwipeTouchListener(context, binding.weatherText!!))
+        binding.weatherText?.let { weatherText ->
+            weatherText.setOnTouchListener(getViewSwipeTouchListener(context, weatherText))
+        }
         binding.prayerText?.let { prayerText ->
             prayerText.setOnTouchListener(getViewSwipeTouchListener(context, prayerText))
         }
@@ -1307,7 +1312,7 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
 
     private fun openTodoList() {
         if (!prefs.showTodoOnHome) return
-        findNavController().navigate(R.id.action_mainFragment_to_todoFragment)
+        safeNavigate(R.id.action_mainFragment_to_todoFragment)
     }
 
     private fun updateWeatherLayout(horizontalGravity: Int = prefs.homeAlignment) {
@@ -2719,14 +2724,22 @@ class HomeFragment : Fragment(), View.OnClickListener, View.OnLongClickListener 
     }
 
     private fun lockPhone() {
-        requireActivity().runOnUiThread {
+        if (!isAdded) return
+        val act = activity ?: return
+        act.runOnUiThread {
+            if (!isAdded) return@runOnUiThread
+            val dm = deviceManager
+            if (dm == null) {
+                context?.showToast(getString(R.string.launcher_failed_to_lock_device), Toast.LENGTH_LONG)
+                return@runOnUiThread
+            }
             try {
-                deviceManager.lockNow()
+                dm.lockNow()
             } catch (e: SecurityException) {
-                requireContext().showToast(getString(R.string.please_turn_on_double_tap_to_unlock), Toast.LENGTH_LONG)
-                findNavController().navigate(R.id.action_mainFragment_to_settingsFragment)
+                context?.showToast(getString(R.string.please_turn_on_double_tap_to_unlock), Toast.LENGTH_LONG)
+                safeNavigate(R.id.action_mainFragment_to_settingsFragment)
             } catch (e: Exception) {
-                requireContext().showToast(getString(R.string.launcher_failed_to_lock_device), Toast.LENGTH_LONG)
+                context?.showToast(getString(R.string.launcher_failed_to_lock_device), Toast.LENGTH_LONG)
                 prefs.lockModeOn = false
             }
         }
